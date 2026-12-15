@@ -27,10 +27,11 @@ const (
 	revokeFrame
 )
 const (
-	header   = 18
-	maxTCP   = 32
-	maxUDP   = 64
-	maxTombs = 8192
+	header         = 18
+	maxTCP         = 32
+	maxUDP         = 64
+	maxTombs       = 8192
+	macScreenLanes = 3
 )
 
 type packet struct {
@@ -61,7 +62,7 @@ func randomID() uint64 {
 		if _, err := rand.Read(b[:]); err != nil {
 			panic(err)
 		}
-		if id := binary.BigEndian.Uint64(b[:]); id != 0 {
+		if id := binary.BigEndian.Uint64(b[:]); id > macScreenLanes {
 			return id
 		}
 	}
@@ -107,6 +108,8 @@ type endpoint struct {
 	retired  map[uint64]retired
 	count    [2]counters
 	demand   endpointDemand
+	screen   *screenPortPool
+	laneSeq  [macScreenLanes]atomic.Uint64
 }
 
 func newEndpoint(ctx context.Context, backend bool, local string) *endpoint {
@@ -177,7 +180,7 @@ func (e *endpoint) receiveFrom(b []byte, datagram bool, path string) {
 		return
 	}
 	if e.backend && ((datagram && p.kind == udpFrame && len(p.data) >= 2 && len(p.data) <= fragment+2 && p.seq != 0) || (!datagram && p.kind == openFrame && p.seq == 0 && len(p.data) == 0)) {
-		if e.needsGrant(p) {
+		if !(e.screen != nil && datagram && p.kind == udpFrame && p.id >= 1 && p.id <= macScreenLanes) && e.needsGrant(p) {
 			return
 		}
 	}
@@ -259,7 +262,7 @@ func (e *endpoint) prune(now time.Time) {
 		}
 	}
 	for k, f := range e.udp {
-		if now.Sub(time.Unix(0, f.used.Load())) < 2*time.Minute {
+		if f.pinned || now.Sub(time.Unix(0, f.used.Load())) < 2*time.Minute {
 			continue
 		}
 		if f.socket != nil {

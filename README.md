@@ -2,6 +2,35 @@
 
 FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 Windows 远程桌面（RDP）的体验而开发。它在多条线路上重复发送数据，以额外带宽换取较少的交互卡顿。[下载最新版](https://github.com/ozil56/frp-multipath/releases/latest)
 
+## macOS 客户端
+
+同一个 Mac 访问端 `frpc-access` 可以连接 Windows 远程桌面，也可以连接 Mac 原生高性能屏幕共享。两个目标可以写在同一份 `frpc-access.toml` 里，用 `connect -target` 选择。两种连接共用 FRP Multipath 中继。
+
+| 从 Mac 访问 | 被控端程序与配置 | Mac 上打开的应用 |
+|---|---|---|
+| Windows | `frpc.exe` 与 `frpc.toml` | Microsoft Windows App |
+| Mac | macOS 的 `frpc` 与 `frpc.toml`，目标配置 `mode = "mac-screen"` | macOS 原生「屏幕共享」 |
+
+在 Mac 上从源码构建访问端和发布端。现有 v2.4.5 Windows 发布端及中继可继续使用。 [macOS 构建说明](BUILD-MULTIPATH.txt)
+
+### Mac 访问 Windows
+
+Windows 被控端发布本机的 RDP 端口，通常为 `3389`。把中继地址、目标名和该目标的 FRP 密钥填进 Mac 的 `frpc-access.toml`，将 `localPort` 设为 Mac 上的空闲端口，例如 `16388`。在 Mac 访问端程序目录执行以下命令，把 `desktop` 换成实际目标名。
+
+```sh
+chmod 600 ./frpc-access.toml
+./frpc-access check -c ./frpc-access.toml &&
+./frpc-access connect -c ./frpc-access.toml -target desktop
+```
+
+`connect` 启动或复用当前 macOS 登录会话中的后台转发，再打开 Windows App。关闭终端后可继续使用。运行 `./frpc-access status -c ./frpc-access.toml` 查看各条分支，运行 `./frpc-access stop -c ./frpc-access.toml` 停止转发。用同一份配置切换目标前，先停止当前转发。
+
+想免去重复输入 Windows 密码，可在 Windows App 的「设备」中添加一台电脑，地址填写访问端的本机入口，例如 `127.0.0.1:16388`，然后为该设备选择保存的凭据。后台转发运行期间，双击这张设备卡片即可使用保存的 Windows 账号。 [Mac 访问 Windows 部署步骤](doc/multipath-setup.md#在-macos-使用-windows-app) · [Microsoft 凭据设置](https://learn.microsoft.com/zh-cn/windows-app/user-account-settings-add-remove-manage)
+
+### Mac 访问 Mac
+
+两端都使用运行 macOS Sonoma 14 或更新版本的 Apple Silicon Mac。被控端开启「屏幕共享」，用 `frpc` 发布本机的 `mac-screen` 目标。主控端使用 `frpc-access connect -c ./frpc-access.toml -target mac-mini`，把 `mac-mini` 换成实际目标名。主控端会按需申请 `sudo` 创建临时网络接口，随后以普通用户转发并打开「屏幕共享」，登录时选「高性能」。这条路径目前在终端前台运行，按 Control+C 停止。 [两端配置示例](doc/multipath-setup.md#macos-高性能屏幕共享mac-screen) · [Apple 高性能屏幕共享要求](https://support.apple.com/guide/remote-desktop/apdf8e09f5a9/mac)
+
 ## 为什么做这个项目
 
 起因是用单台腾讯云轻量应用服务器转发 RDP 时，晚高峰会出现画面停顿和键鼠响应变慢。平时即使吞吐量很高，偶发的排队、延迟尖峰和丢包也足以打断一次交互。单路 frp 转发会把这条线路的波动传到桌面。
@@ -22,11 +51,11 @@ FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 
 
 ## 开始使用
 
+以下步骤适用于 Windows 访问端。
+
 1. 下载并解压 [v2.4.5](https://github.com/ozil56/frp-multipath/releases/tag/v2.4.5) 的 `FRP-Multipath-2.4.5.zip`。访问端和发布端支持 Windows x64，中继支持 Linux x64 和 Windows x64。
 2. 在各中继上运行增强版 `frps`。分别在发布端和访问端的程序旁准备同名 TOML。发布端用 `frpc.exe` 和 `frpc.toml`，访问端用 `frpc-access.exe` 和 `frpc-access.toml`。每个端点只需一份 TOML，依次写入所有中继。
 3. 从解压后的目录直接运行两端程序。访问机上的应用连接 TOML 中配置的本机监听地址。示例 RDP 命令为 `mstsc /v:127.0.0.1:16388`。 [部署指南](doc/multipath-setup.md)
-
-macOS 用户可以从源码构建访问端并沿用现有访问配置，通过 Windows App 连接同一个 Windows 发布端。 [macOS 使用说明](doc/multipath-setup.md#在-macos-使用-windows-app)
 
 ## Windows 访问端面板
 

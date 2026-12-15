@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,11 +30,19 @@ type endpointLogConfig struct {
 	To string `json:"to,omitempty" toml:"to,omitempty"`
 }
 
+const (
+	modeMacScreen           = "mac-screen"
+	defaultMacScreenIngress = "10.77.61.1:5900"
+	defaultMacScreenBackend = "127.0.0.1:5900"
+)
+
 type targetConfig struct {
 	Name       string `json:"name" toml:"name"`
 	Role       string `json:"role,omitempty" toml:"role,omitempty"`
+	Mode       string `json:"mode,omitempty" toml:"mode,omitempty"`
 	Local      string `json:"local,omitempty" toml:"local,omitempty"`
 	LocalPort  int    `json:"localPort,omitempty" toml:"localPort,omitempty"`
+	Peer       string `json:"peer,omitempty" toml:"peer,omitempty"`
 	ProbeLocal string `json:"probeLocal,omitempty" toml:"probeLocal,omitempty"`
 	CertFile   string `json:"certFile,omitempty" toml:"certFile,omitempty"`
 	KeyFile    string `json:"keyFile,omitempty" toml:"keyFile,omitempty"`
@@ -160,6 +169,13 @@ func resolveLayout(cfg releaseConfig, defaultRole string) (releaseConfig, error)
 		if target.Role == "" {
 			return releaseConfig{}, fmt.Errorf("%s: 无法从程序名判断角色，请填写 role", target.Name)
 		}
+		if target.Mode == modeMacScreen && target.Local == "" && target.LocalPort == 0 {
+			if target.Role == "backend" {
+				target.Local = defaultMacScreenBackend
+			} else if target.Role == "ingress" {
+				target.Local = defaultMacScreenIngress
+			}
+		}
 		if target.LocalPort != 0 {
 			if target.Local != "" || target.LocalPort < 1 || target.LocalPort > 65535 {
 				return releaseConfig{}, fmt.Errorf("%s: 请填写 local 或 1–65535 的 localPort，二选一", target.Name)
@@ -212,6 +228,12 @@ func validateLayout(cfg releaseConfig) error {
 		if t.Name == "" || targets[t.Name] || (t.Role != "ingress" && t.Role != "backend") {
 			return fmt.Errorf("目标名称或角色无效：%q", t.Name)
 		}
+		if t.Mode != "" && t.Mode != modeMacScreen {
+			return fmt.Errorf("%s: 不支持的模式 %q", t.Name, t.Mode)
+		}
+		if t.Peer != "" && (t.Mode != modeMacScreen || t.Role != "backend") {
+			return fmt.Errorf("%s: peer 仅用于 mac-screen 发布端", t.Name)
+		}
 		targets[t.Name] = true
 		if t.Credential != "" {
 			if err := multipath.ValidateCredential(t.Name, t.Credential); err != nil {
@@ -230,6 +252,42 @@ func validateLayout(cfg releaseConfig) error {
 					return fmt.Errorf("%s: 使用 CA 时中继必须填写 serverName", r.Name)
 				}
 			}
+		}
+		if t.Mode == modeMacScreen {
+			if t.ProbeLocal != "" {
+				return fmt.Errorf("%s: mac-screen 模式不支持 probeLocal", t.Name)
+			}
+			localIP, port, err := parseIPv4HostPort(t.Local)
+			if err != nil {
+				return fmt.Errorf("%s: %w", t.Name, err)
+			}
+			if port > 65533 {
+				return fmt.Errorf("%s: mac-screen 端口不能超过 65533", t.Name)
+			}
+			if t.Role == "backend" {
+				if localIP.IsUnspecified() {
+					return fmt.Errorf("%s: 发布端必须填写具体的后端地址", t.Name)
+				}
+				if t.Peer != "" {
+					peerIP, err := netip.ParseAddr(t.Peer)
+					if err != nil || !peerIP.Is4() || peerIP.IsUnspecified() || peerIP == localIP {
+						return fmt.Errorf("%s: 无效的 peer IPv4 地址 %q", t.Name, t.Peer)
+					}
+				}
+			} else {
+				if localIP.IsLoopback() || localIP.IsUnspecified() {
+					return fmt.Errorf("%s: mac-screen 访问端不能使用回环或未指定地址 %s", t.Name, localIP)
+				}
+				if _, err := screenPeerIP(localIP); err != nil {
+					return fmt.Errorf("%s: %w", t.Name, err)
+				}
+				normalized := netip.AddrPortFrom(localIP, uint16(port)).String()
+				if locals[normalized] {
+					return fmt.Errorf("监听地址重复 %s", t.Local)
+				}
+				locals[normalized] = true
+			}
+			continue
 		}
 		if t.Role == "backend" {
 			if err := validBackendAddress(t.Local); err != nil {
