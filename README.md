@@ -26,6 +26,8 @@ FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 
 2. 在各中继上运行增强版 `frps`。分别在发布端和访问端的程序旁准备同名 TOML。发布端用 `frpc.exe` 和 `frpc.toml`，访问端用 `frpc-access.exe` 和 `frpc-access.toml`。每个端点只需一份 TOML，依次写入所有中继。
 3. 从解压后的目录直接运行两端程序。访问机上的应用连接 TOML 中配置的本机监听地址。示例 RDP 命令为 `mstsc /v:127.0.0.1:16388`。 [部署指南](doc/multipath-setup.md)
 
+macOS 用户可以从源码构建访问端并沿用现有访问配置，通过 Windows App 连接同一个 Windows 发布端。 [macOS 使用说明](doc/multipath-setup.md#在-macos-使用-windows-app)
+
 ## Windows 访问端面板
 
 - **连接设置**可以添加、修改和移除中继。选中一台中继，可填写显示名称及 QUIC / UDP、TCP / TLS 地址。同一个地址同时支持两种协议时，在两个地址框填相同的值。TCP / TLS 地址留空时只走 QUIC / UDP。点击「保存设置」写回当前 TOML。转发目标的名称、本机端口和密钥在 TOML 的 `[[targets]]` 中填写。

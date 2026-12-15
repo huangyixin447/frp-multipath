@@ -18,4 +18,13 @@ Windows 访问端 frpc-access.exe 与发布端 frpc.exe 使用同一构建。程
     go build -trimpath -ldflags='-s -w' -tags=frps -o frps ./cmd/frps
 
 普通 frpc 入口保留在 cmd/frpc。多路协议在 pkg/multipath，Windows 端点和托盘在 cmd/frp-mp。
+
+构建 macOS 访问端
+
+    go test ./cmd/frp-mp ./pkg/multipath
+    CGO_ENABLED=0 go build -trimpath -o frpc-access ./cmd/frp-mp
+
+保留文件名 frpc-access 可直接使用 Windows 访问端 TOML，省略 role 时默认为 ingress。
+本机构建用于测试。对外发布 macOS 二进制时应另外完成签名与公证。
+
 部署指南见 doc/multipath-setup.md。发布包随附第三方许可证和依赖清单。

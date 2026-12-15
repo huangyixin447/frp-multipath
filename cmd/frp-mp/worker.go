@@ -121,15 +121,15 @@ func (g *generation) start(ctx context.Context) error {
 func workerLock(file string) (func(), error) {
 	return exclusiveLock(filepath.Join(filepath.Dir(file), "multipath-worker.lock"))
 }
-func runWorker(ctx context.Context, file string) error {
+func runWorker(ctx context.Context, file string, onReady func(*generation) error) error {
 	unlock, err := workerLock(file)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	return serveWorker(ctx, file)
+	return serveWorker(ctx, file, onReady)
 }
-func serveWorker(ctx context.Context, file string) error {
+func serveWorker(ctx context.Context, file string, onReady func(*generation) error) error {
 	var status atomic.Pointer[workerStatus]
 	closeStatus, err := serveStatus(ctx, file, func(w io.Writer) { status.Load().write(w) })
 	if err != nil {
@@ -230,6 +230,18 @@ func serveWorker(ctx context.Context, file string) error {
 	defer ticker.Stop()
 	for {
 		update()
+		if onReady != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err := status.Load().err; err != nil {
+				return err
+			}
+			if err := onReady(current); err != nil {
+				return err
+			}
+			onReady = nil
+		}
 		select {
 		case <-ctx.Done():
 			return nil

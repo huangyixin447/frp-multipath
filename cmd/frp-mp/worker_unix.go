@@ -1,11 +1,12 @@
-//go:build linux
+//go:build linux || darwin
 
 package main
 
 import (
 	"errors"
-	"golang.org/x/sys/unix"
 	"os"
+
+	"golang.org/x/sys/unix"
 )
 
 func exclusiveLock(path string) (func(), error) {
@@ -22,8 +23,8 @@ func exclusiveLock(path string) (func(), error) {
 	}
 	return func() { f.Close() }, nil
 }
-func runService(name, path string) error   { return errors.New("use run on Linux") }
-func runPanel(string) error                { return errors.New("use run on Linux") }
+func runService(name, path string) error   { return errors.New("use the run command on this platform") }
+func runPanel(string) error                { return errors.New("use the run command on this platform") }
 func showStartError(error)                 {}
 func protectProfiles(path string) error    { return os.Chmod(path, 0700) }
 func commitConfig(temp, path string) error { return os.Rename(temp, path) }

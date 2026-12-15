@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -23,6 +25,9 @@ func execute(args []string) error {
 		return err
 	}
 	command := "open"
+	if runtime.GOOS == "darwin" {
+		command = "run"
+	}
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		command, args = args[0], args[1:]
 	}
@@ -32,7 +37,10 @@ func execute(args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	file := flags.String("c", adjacentConfig(exe), "configuration file")
 	name := flags.String("name", "FRPMultipath", "Windows service name")
-	var output, logPath *string
+	var target, output, logPath *string
+	if command == "connect" {
+		target = flags.String("target", "", "access target to open in Windows App")
+	}
 	if command == "migrate" {
 		output = flags.String("out", "", "new TOML configuration file")
 		logPath = flags.String("log", "", "optional log.to")
@@ -47,7 +55,7 @@ func execute(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch command {
 	case "version":
@@ -96,7 +104,9 @@ func execute(args []string) error {
 		_, err = prepareConfig(ctx, filePath, cfg)
 		return err
 	case "run":
-		return runWorker(ctx, filePath)
+		return runWorker(ctx, filePath, nil)
+	case "connect":
+		return connectRDP(ctx, filePath, *target)
 	case "service":
 		return runService(*name, filePath)
 	case "tray", "settings":
@@ -112,12 +122,12 @@ func execute(args []string) error {
 			defer lock()
 			workerCtx, cancel := context.WithCancel(ctx)
 			done := make(chan struct{})
-			go func() { defer close(done); _ = serveWorker(workerCtx, filePath) }()
+			go func() { defer close(done); _ = serveWorker(workerCtx, filePath, nil) }()
 			defer func() { cancel(); <-done }()
 		}
 		return runPanel(filePath)
 	default:
-		return fmt.Errorf("commands: run, service, tray, settings, status, check, migrate, version")
+		return fmt.Errorf("commands: run, connect (macOS), service, tray, settings, status, check, migrate, version")
 	}
 }
 func main() {

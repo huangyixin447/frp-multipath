@@ -27,6 +27,22 @@ Linux 中继的启动示例为 `./frps -c frps.toml --multipath-config relay.jso
 
 程序读取同目录、同名的 TOML，并按程序名推断角色。发布端使用 `frpc.exe`，访问端使用 `frpc-access.exe`。若需要显式指定配置，可使用 `.\frpc.exe run -c .\frpc.toml`，或先执行 `.\frpc.exe check -c .\frpc.toml` 检查（退出码 `0` 表示通过）。
 
+## 在 macOS 使用 Windows App
+
+按 [源码构建说明](../BUILD-MULTIPATH.txt) 构建名为 `frpc-access` 的程序。将原有 Windows **访问端** TOML 和它引用的证书文件放入自己的私有目录。保留相对路径和原有目标名称、密钥、中继配置。
+
+```sh
+chmod 600 ./frpc-access.toml
+./frpc-access check -c ./frpc-access.toml
+./frpc-access connect -c ./frpc-access.toml
+```
+
+配置有多个访问目标时，追加 `-target desktop`，把 `desktop` 换成目标名。`connect` 等本机监听成功后，通过临时 `.rdp` 文件打开 Windows App。Windows 账号在 Windows App 中输入。转发在终端前台运行，按 Control+C 结束。
+
+也可以运行 `./frpc-access run -c ./frpc-access.toml`，在 RDP 应用中手工连接配置的回环地址，例如 `127.0.0.1:16388`。在另一窗口执行 `./frpc-access status -c ./frpc-access.toml` 查看 JSON 状态。访问端按需连接中继，空闲时显示待命。配置所在目录用于本机进程锁和状态套接字，每个同时运行的配置请使用独立私有目录以及独立本机端口。
+
+## Windows 开机启动
+
 如需在管理员 PowerShell 注册开机启动服务，可直接指向原目录的程序及配置。
 
 ```powershell
