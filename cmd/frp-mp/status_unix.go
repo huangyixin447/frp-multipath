@@ -4,17 +4,54 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 )
 
-func statusSocket(config string) string {
-	return filepath.Join(filepath.Dir(config), "multipath-status.sock")
+func statusSocket(config string) (string, error) {
+	dir := filepath.Dir(config)
+	if runtime.GOOS != "darwin" {
+		return filepath.Join(dir, "multipath-status.sock"), nil
+	}
+	absolute, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(canonical, "multipath-status.sock")
+	if len(path) < len(syscall.RawSockaddrUnix{}.Path) {
+		return path, nil
+	}
+	// macOS limits the socket address to 103 bytes. Keep the same per-directory
+	// endpoint when a profile lives deeper in the user's home directory.
+	shortDir := fmt.Sprintf("/tmp/frp-multipath-%d", os.Geteuid())
+	if err := os.Mkdir(shortDir, 0o700); err != nil && !os.IsExist(err) {
+		return "", err
+	}
+	info, err := os.Lstat(shortDir)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0o700 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
+		return "", fmt.Errorf("unsafe status socket directory %q", shortDir)
+	}
+	hash := sha256.Sum256([]byte(canonical))
+	return filepath.Join(shortDir, fmt.Sprintf("%x.sock", hash[:16])), nil
 }
 
 func listenStatus(config string) (net.Listener, error) {
-	path := statusSocket(config)
+	path, err := statusSocket(config)
+	if err != nil {
+		return nil, err
+	}
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSocket != 0 {
 		if err := os.Remove(path); err != nil {
 			return nil, err
@@ -32,5 +69,9 @@ func listenStatus(config string) (net.Listener, error) {
 }
 
 func dialStatus(ctx context.Context, config string) (net.Conn, error) {
-	return new(net.Dialer).DialContext(ctx, "unix", statusSocket(config))
+	path, err := statusSocket(config)
+	if err != nil {
+		return nil, err
+	}
+	return new(net.Dialer).DialContext(ctx, "unix", path)
 }
