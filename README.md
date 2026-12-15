@@ -4,21 +4,23 @@ FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 
 
 ## macOS 访问 Windows
 
-macOS 上由 `frpc-access` 转发流量，通过 Microsoft Windows App 登录和操作远程桌面。被控 Windows 使用上游 `frpc.exe` 发布本机的 RDP 服务。
+[下载 Apple Silicon ZIP](https://github.com/huangyixin447/frp-multipath/releases/download/v2.4.5-macos.1/FRP-Multipath-v2.4.5-macos.1-darwin-arm64.zip) · [发布说明](https://github.com/huangyixin447/frp-multipath/releases/tag/v2.4.5-macos.1)
 
-1. 在 Windows 开启远程桌面，启动 `frpc.exe`，将目标指向本机 RDP 端口（默认 `3389`）。
-2. 在 Mac 安装 Windows App 和 Go 1.26 或更新版本。准备 `frpc-access.toml`，使用和发布端一致的中继、目标名和密钥，将本地监听端口设为 `16388` 或其他可用端口。可以复用现有的 Windows 访问端 TOML。
-3. 在本仓库根目录构建并连接。示例假定配置文件在当前目录。
+1. 在 Mac 安装 Microsoft Windows App。Windows 发布端和中继可以使用上游 v2.4.5，配置方法见部署指南。
+2. 下载并解压 Apple Silicon 版。打开终端，进入解压后的目录。
+3. 将已有的 Multipath 访问端配置放到该目录，命名为 `frpc-access.toml`。首次配置可以复制 `frpc-access.example.toml`，填写与 Windows 发布端一致的中继地址、目标名和密钥。
 
 ```sh
-CGO_ENABLED=0 go build -trimpath -o ./frpc-access ./cmd/frp-mp
+chmod 600 ./frpc-access.toml
 ./frpc-access check -c ./frpc-access.toml
 ./frpc-access connect -c ./frpc-access.toml
 ```
 
-配置有多个目标时，在 `connect` 后指定 `-target <目标名称>`。保留终端窗口运行转发，按 Control+C 结束。也可用 `run` 启动转发，再在 Windows App 中手动连接配置的本机地址，例如 `127.0.0.1:16388`。 [macOS 部署与状态查询](doc/multipath-setup.md#在-macos-使用-windows-app)
+`connect` 会打开 Windows App。用 Windows 账号登录，在终端按 Control+C 停止转发。配置有多个访问目标时，追加 `-target desktop`，并替换为实际目标名。也可以用 `run` 启动转发，再在 Windows App 手动连接配置的本机回环地址，例如 `127.0.0.1:16388`。
 
-实机验证覆盖 Apple Silicon Mac 上的 Windows App、Windows 上的原版 v2.4.5 发布端，以及两台公网增强中继。两台中继的 QUIC/UDP 和 TCP/TLS 分支均有收发，成功进入 Windows 桌面。本轮会话观察到 RDP TCP 流量，RDP 应用层 UDP 尚未实机验证。macOS 访问端目前从源码构建。
+程序使用临时签名，未做 Apple Developer ID 签名或公证。macOS 首次运行可能提示无法验证开发者。可以把 `SHA256SUMS.txt` 和未解压的 ZIP 放在同一目录，执行 `shasum -a 256 -c SHA256SUMS.txt` 核对下载内容，再按 Apple 的说明处理系统提示。 [SHA-256 校验文件](https://github.com/huangyixin447/frp-multipath/releases/download/v2.4.5-macos.1/SHA256SUMS.txt) · [Apple 的打开说明](https://support.apple.com/zh-cn/102445)
+
+实机测试使用 Apple Silicon Mac 上的 Windows App、Windows 上的原版 v2.4.5 `frpc.exe` 和两台公网中继。四条 QUIC/UDP 与 TCP/TLS 分支均有收发，并成功进入 Windows 桌面。该会话使用 RDP TCP，RDP 应用层 UDP 尚未实机验证。 [macOS 部署与状态查询](doc/multipath-setup.md#在-macos-使用-windows-app) · [从源码构建](BUILD-MULTIPATH.txt)
 
 ## 为什么做这个项目
 

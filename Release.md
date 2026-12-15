@@ -1,3 +1,25 @@
+## FRP Multipath v2.4.5-macos.1
+
+这是本 fork 的 Apple Silicon macOS 访问端发布包。解压后使用包内的 `frpc-access`，运行时无需安装 Go。Windows 发布端与中继沿用上游 v2.4.5。
+
+1. 在 Mac 安装 Microsoft Windows App。Windows 发布端和中继可以使用上游 v2.4.5，配置方法见部署指南。
+2. 下载并解压 Apple Silicon 版。打开终端，进入解压后的目录。
+3. 将已有的 Multipath 访问端配置放到该目录，命名为 `frpc-access.toml`。首次配置可以复制 `frpc-access.example.toml`，填写与 Windows 发布端一致的中继地址、目标名和密钥。
+
+```sh
+chmod 600 ./frpc-access.toml
+./frpc-access check -c ./frpc-access.toml
+./frpc-access connect -c ./frpc-access.toml
+```
+
+`connect` 会打开 Windows App。用 Windows 账号登录，在终端按 Control+C 停止转发。配置有多个访问目标时，追加 `-target desktop`，并替换为实际目标名。也可以用 `run` 启动转发，再在 Windows App 手动连接配置的本机回环地址，例如 `127.0.0.1:16388`。
+
+实机测试使用 Apple Silicon Mac 上的 Windows App、Windows 上的原版 v2.4.5 `frpc.exe` 和两台公网中继。四条 QUIC/UDP 与 TCP/TLS 分支均有收发，并成功进入 Windows 桌面。该会话使用 RDP TCP，RDP 应用层 UDP 尚未实机验证。
+
+包内附有配置模板、许可文件。程序使用临时签名，未做 Apple Developer ID 签名或公证。macOS 首次运行可能提示无法验证开发者。可以把 `SHA256SUMS.txt` 和未解压的 ZIP 放在同一目录，执行 `shasum -a 256 -c SHA256SUMS.txt` 核对下载内容，再按 Apple 的说明处理系统提示。 [SHA-256 校验文件](https://github.com/huangyixin447/frp-multipath/releases/download/v2.4.5-macos.1/SHA256SUMS.txt) · [Apple 的打开说明](https://support.apple.com/zh-cn/102445)
+
+[完整部署指南](https://github.com/huangyixin447/frp-multipath/blob/v2.4.5-macos.1/doc/multipath-setup.md)
+
 ## FRP Multipath 2.4.5
 
 FRP Multipath 为远程桌面等实时 TCP/UDP 应用提供多中继转发。访问端和发布端可通过多台独立中继并行传输。
