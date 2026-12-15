@@ -6,7 +6,8 @@ This distribution uses the Apache License, Version 2.0, in LICENSE.
 
 FRP Multipath changes in this distribution:
 - cmd/frps/root.go and cmd/frps/verify.go add an optional multipath relay.
-- cmd/frp-mp and pkg/multipath add the Windows endpoints and relay protocol.
+- cmd/frp-mp and pkg/multipath add the Windows endpoints, macOS RDP/mac-screen client and publisher, and relay protocol.
+- hack/package-macos-multipath.sh packages the unified Apple Silicon release bundle.
 - go.mod, go.sum, web/package.json and web/package-lock.json update dependencies.
 - web/frps/dist contains the built server web interface.
 - The repository documentation and packaging examples describe the multipath build.

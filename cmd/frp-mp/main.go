@@ -34,12 +34,20 @@ func execute(args []string) error {
 	if command == "init" {
 		return initProfiles(args)
 	}
+	if command == "screen-utun" {
+		return provisionUTUN(args)
+	}
+	if err := rejectRootCommand(); err != nil {
+		return err
+	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	file := flags.String("c", adjacentConfig(exe), "configuration file")
 	name := flags.String("name", "FRPMultipath", "Windows service name")
 	var target, output, logPath *string
+	var utunFD *int
 	if command == "connect" {
-		target = flags.String("target", "", "access target to open in Windows App")
+		target = flags.String("target", "", "access target to open in Windows App or Screen Sharing")
+		utunFD = flags.Int("utun-fd", 0, "inherited utun descriptor for mac-screen")
 	}
 	if command == "migrate" {
 		output = flags.String("out", "", "new TOML configuration file")
@@ -106,7 +114,7 @@ func execute(args []string) error {
 	case "run":
 		return runWorker(ctx, filePath, nil)
 	case "connect":
-		return connectRDP(ctx, filePath, *target)
+		return connectTarget(ctx, filePath, *target, *utunFD)
 	case "service":
 		return runService(*name, filePath)
 	case "tray", "settings":

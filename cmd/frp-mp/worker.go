@@ -19,6 +19,12 @@ type liveTarget struct {
 	config targetConfig
 	ep     *endpoint
 	paths  *multipath.Client
+	screen *screenPortPool
+}
+
+type workerOptions struct {
+	onlyTarget string
+	utunFD     int
 }
 
 func resolvePath(config, file string) string {
@@ -28,9 +34,25 @@ func resolvePath(config, file string) string {
 	return filepath.Join(filepath.Dir(config), file)
 }
 func prepareConfig(ctx context.Context, file string, c releaseConfig) ([]liveTarget, error) {
+	return prepareConfigWithOptions(ctx, file, c, workerOptions{})
+}
+
+func prepareConfigWithOptions(ctx context.Context, file string, c releaseConfig, opts workerOptions) ([]liveTarget, error) {
 	c, err := resolveLayout(c, executableRole())
 	if err != nil {
 		return nil, err
+	}
+	if opts.onlyTarget != "" {
+		var filtered []targetConfig
+		for _, t := range c.Targets {
+			if t.Name == opts.onlyTarget {
+				filtered = append(filtered, t)
+			}
+		}
+		if len(filtered) == 0 {
+			return nil, fmt.Errorf("未找到目标 %q", opts.onlyTarget)
+		}
+		c.Targets = filtered
 	}
 	seen := map[string]bool{}
 	var out []liveTarget
@@ -48,6 +70,14 @@ func prepareConfig(ctx context.Context, file string, c releaseConfig) ([]liveTar
 			seen[identity.DNSNames[0]] = true
 		}
 		ep := newEndpoint(ctx, t.Role == "backend", t.Local)
+		var screenPool *screenPortPool
+		if t.Role == "backend" && t.Mode == modeMacScreen {
+			screenPool, err = newScreenPortPool(t, c.Relays)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", t.Name, err)
+			}
+			ep.screen = screenPool
+		}
 		cc.ConcurrentAccess = !ep.backend
 		cc.OnSuperseded = ep.onSuperseded
 		client, err := multipath.NewPathClient(cc, ep.receiveFrom)
@@ -60,7 +90,7 @@ func prepareConfig(ctx context.Context, file string, c releaseConfig) ([]liveTar
 			ep.demand.rearm = client.RearmAccess
 			ep.demand.taken = client.Superseded
 		}
-		out = append(out, liveTarget{t, ep, client})
+		out = append(out, liveTarget{t, ep, client, screenPool})
 	}
 	return out, nil
 }
@@ -77,11 +107,42 @@ func attachPaths(ep *endpoint, client *multipath.Client) {
 type generation struct {
 	targets []liveTarget
 	cancel  context.CancelFunc
+	failed  chan error
 }
 
 func (g *generation) start(ctx context.Context) error {
+	return g.startWithOptions(ctx, workerOptions{})
+}
+
+func (g *generation) startWithOptions(ctx context.Context, opts workerOptions) error {
 	for _, t := range g.targets {
 		if t.ep.backend {
+			continue
+		}
+		if t.config.Mode == modeMacScreen {
+			cleanup, failed, err := startMacScreenIngress(ctx, t.ep, t.config, opts.utunFD)
+			if err != nil {
+				return err
+			}
+			context.AfterFunc(ctx, cleanup)
+			if g.failed == nil {
+				g.failed = make(chan error, 1)
+			}
+			go func() {
+				select {
+				case err := <-failed:
+					if ctx.Err() == nil && err != nil {
+						select {
+						case g.failed <- err:
+						default:
+						}
+						if g.cancel != nil {
+							g.cancel()
+						}
+					}
+				case <-ctx.Done():
+				}
+			}()
 			continue
 		}
 		if err := t.ep.listen(t.config.Local, rdp); err != nil {
@@ -95,8 +156,10 @@ func (g *generation) start(ctx context.Context) error {
 	}
 	for _, t := range g.targets {
 		if t.ep.backend {
+			screenPool := t.screen
 			t.paths.StartPublisher(ctx, func(run context.Context, client *multipath.Client) func([]byte, bool, string) {
 				ep := newEndpoint(run, true, t.config.Local)
+				ep.screen = screenPool
 				attachPaths(ep, client)
 				go func() {
 					tick := time.NewTicker(time.Second)
@@ -122,14 +185,23 @@ func workerLock(file string) (func(), error) {
 	return exclusiveLock(filepath.Join(filepath.Dir(file), "multipath-worker.lock"))
 }
 func runWorker(ctx context.Context, file string, onReady func(*generation) error) error {
+	return runWorkerWithOptions(ctx, file, workerOptions{}, onReady)
+}
+
+func runWorkerWithOptions(ctx context.Context, file string, opts workerOptions, onReady func(*generation) error) error {
 	unlock, err := workerLock(file)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	return serveWorker(ctx, file, onReady)
+	return serveWorkerWithOptions(ctx, file, opts, onReady)
 }
+
 func serveWorker(ctx context.Context, file string, onReady func(*generation) error) error {
+	return serveWorkerWithOptions(ctx, file, workerOptions{}, onReady)
+}
+
+func serveWorkerWithOptions(ctx context.Context, file string, opts workerOptions, onReady func(*generation) error) error {
 	var status atomic.Pointer[workerStatus]
 	closeStatus, err := serveStatus(ctx, file, func(w io.Writer) { status.Load().write(w) })
 	if err != nil {
@@ -153,21 +225,28 @@ func serveWorker(ctx context.Context, file string, onReady func(*generation) err
 	}()
 	start := func(c releaseConfig) (*generation, error) {
 		run, cancel := context.WithCancel(ctx)
-		targets, err := prepareConfig(run, file, c)
+		targets, err := prepareConfigWithOptions(run, file, c, opts)
 		if err != nil {
 			cancel()
 			return nil, err
 		}
-		gen := &generation{targets, cancel}
+		gen := &generation{targets: targets, cancel: cancel}
 		// Closing a listener after cancellation is asynchronous. Allow time for
 		// our previous generation to relinquish just these local addresses.
-		if err = gen.start(run); err != nil {
+		if err = gen.startWithOptions(run, opts); err != nil {
 			cancel()
 			return nil, err
 		}
 		return gen, nil
 	}
 	update := func() {
+		if current != nil && opts.utunFD > 0 {
+			now := time.Now()
+			for _, t := range current.targets {
+				t.ep.prune(now)
+			}
+			return
+		}
 		c, data, err := readPanelConfig(file)
 		sum := sha256.Sum256(data)
 		defer func() { logs.report(current, err) }()
@@ -176,7 +255,7 @@ func serveWorker(ctx context.Context, file string, onReady func(*generation) err
 		} else if err == nil && (current == nil || sum != applied) {
 			// Verify the replacement credentials and layout before releasing
 			// any active connection belonging to the current configuration.
-			if _, err = prepareConfig(ctx, file, c); err == nil {
+			if _, err = prepareConfigWithOptions(ctx, file, c, opts); err == nil {
 				err = logs.use(resolvePath(file, c.Log.To))
 			}
 			if err == nil {
@@ -242,9 +321,15 @@ func serveWorker(ctx context.Context, file string, onReady func(*generation) err
 			}
 			onReady = nil
 		}
+		var failedCh <-chan error
+		if current != nil {
+			failedCh = current.failed
+		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case err := <-failedCh:
+			return err
 		case <-ticker.C:
 		}
 	}

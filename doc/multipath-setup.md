@@ -41,6 +41,34 @@ chmod 600 ./frpc-access.toml
 
 也可以运行 `./frpc-access run -c ./frpc-access.toml`，在 RDP 应用中手工连接配置的回环地址，例如 `127.0.0.1:16388`。在另一窗口执行 `./frpc-access status -c ./frpc-access.toml` 查看 JSON 状态。访问端按需连接中继，空闲时显示待命。配置所在目录用于本机进程锁和状态套接字，每个同时运行的配置请使用独立私有目录以及独立本机端口。
 
+## macOS 高性能屏幕共享（mac-screen）
+
+同一份 `frpc-access.toml` 可同时包含 Windows RDP 目标与 `mode = "mac-screen"` 目标，无需修改上游 `frps` 中继或 Windows 端 `frpc.exe`。
+
+1. **被控端（Mac mini）**：开启「系统设置 → 通用 → 共享 → 屏幕共享」。在 `frpc.toml` 中配置目标（无需 `sudo`）：
+
+```toml
+[[targets]]
+name = "mac-mini"
+mode = "mac-screen"
+localPort = 5900
+credential = "REPLACE_MAC_KEY"
+```
+
+使用发行包中的 `frpc` 运行 `./frpc check -c ./frpc.toml` 和 `./frpc run -c ./frpc.toml`。程序自动选择非回环出口 IPv4 连接本机 Apple 服务（也可通过 `peer = "192.168.x.x"` 指定），并预绑定 `5900–5902/UDP`，支持 Apple 服务端首发媒体包。
+
+2. **访问端（MacBook）**：在 `frpc-access.toml` 添加相同目标名与密钥：
+
+```toml
+[[targets]]
+name = "mac-mini"
+mode = "mac-screen"
+local = "10.77.61.1:5900"
+credential = "REPLACE_MAC_KEY"
+```
+
+运行 `./frpc-access connect -c ./frpc-access.toml -target mac-mini`。程序先以普通用户校验配置与凭据，仅在创建临时点对点 `utun`（默认 `10.77.61.1`，与旧版 `10.77.60.1` 隔离可并存）时通过 `sudo` 初始化接口并立刻降权为原用户运行转发，随后自动打开原生「屏幕共享」，选择「高性能」登录即可。按 Control+C 结束转发并释放临时接口。
+
 ## Windows 开机启动
 
 如需在管理员 PowerShell 注册开机启动服务，可直接指向原目录的程序及配置。

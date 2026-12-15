@@ -65,7 +65,11 @@ func (s *workerStatus) write(w io.Writer) {
 		if s.generation != nil {
 			entries := make([]any, 0, len(s.generation.targets))
 			for _, t := range s.generation.targets {
-				entries = append(entries, map[string]any{"name": t.config.Name, "role": t.config.Role, "local": t.config.Local, "phase": t.ep.phase(), "paths": t.paths.Stats(), "traffic": t.ep.snapshot()})
+				entry := map[string]any{"name": t.config.Name, "role": t.config.Role, "local": t.config.Local, "phase": t.ep.phase(), "paths": t.paths.Stats(), "traffic": t.ep.snapshot()}
+				if t.config.Mode != "" {
+					entry["mode"] = t.config.Mode
+				}
+				entries = append(entries, entry)
 			}
 			status["targets"] = entries
 		}
