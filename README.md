@@ -11,7 +11,9 @@ FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 
 | Windows | 上游 v2.4.5 的 `frpc.exe` 与 `frpc.toml` | Microsoft Windows App |
 | Mac | 本仓库构建的 `frpc` 与 `frpc.toml`，目标配置 `mode = "mac-screen"` | macOS 原生「屏幕共享」 |
 
-后台转发和高性能屏幕共享可从本仓库当前源码构建。已有的 Apple Silicon 下载包 `v2.4.5-macos.1` 提供 Windows RDP 访问，使用前台转发。该包使用临时签名，首次运行可能需要在 macOS 中手动允许。 [构建当前版本](BUILD-MULTIPATH.txt) · [下载 v2.4.5-macos.1](https://github.com/huangyixin447/frp-multipath/releases/tag/v2.4.5-macos.1) · [Apple 的打开说明](https://support.apple.com/zh-cn/102445)
+[下载 Apple Silicon ZIP（v2.4.5-macos.2）](https://github.com/huangyixin447/frp-multipath/releases/download/v2.4.5-macos.2/FRP-Multipath-v2.4.5-macos.2-darwin-arm64.zip) · [发布说明](https://github.com/huangyixin447/frp-multipath/releases/tag/v2.4.5-macos.2) · [SHA-256 校验文件](https://github.com/huangyixin447/frp-multipath/releases/download/v2.4.5-macos.2/SHA256SUMS.txt)
+
+解压即可使用，运行时无需 Go。该包使用临时签名，未做 Apple Developer ID 签名或公证，首次运行可能需要在 macOS 中手动允许。 [Apple 的打开说明](https://support.apple.com/zh-cn/102445) · [从源码构建](BUILD-MULTIPATH.txt)
 
 ### Mac 访问 Windows
 

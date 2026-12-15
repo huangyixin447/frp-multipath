@@ -1,3 +1,16 @@
+## FRP Multipath v2.4.5-macos.2
+
+Apple Silicon macOS 统一客户端，含 `frpc-access`（访问端）、`frpc`（Mac 发布端）、两份 TOML 配置模板和依赖许可证。Windows 发布端和中继可沿用上游 v2.4.5。
+
+- **Mac 访问 Windows**：`connect -target windows-desktop` 启动或复用后台转发并打开 Windows App。关闭终端后仍可连接，用 `status` 查看分支，用 `stop` 停止。可在 Windows App 中保存本机入口及 Windows 登录凭据。
+- **Mac 访问 Mac**：两端用 `mac-screen` 目标配合原生高性能屏幕共享，TCP 控制流和三组 UDP 媒体端口共用多中继。修复了空闲断开后重连丢 UDP 首包的问题。主控端会按需申请权限创建临时网络接口，转发在前台运行。
+
+解压后按包内的 `README-macos.txt` 填写配置。Apple Silicon Mac 运行二进制无需安装 Go。 [Apple Silicon ZIP](https://github.com/huangyixin447/frp-multipath/releases/download/v2.4.5-macos.2/FRP-Multipath-v2.4.5-macos.2-darwin-arm64.zip) · [配置与启动](https://github.com/huangyixin447/frp-multipath/blob/v2.4.5-macos.2/README.md#macos-客户端)
+
+Mac 访问 Windows 已与上游发布端和两台公网中继实测，四条分支均有流量。macOS 后台启停、复用与空闲重连通过本地测试。高性能屏幕共享已通过双中继模拟、断一路续传和 UDP 首包回归测试，两台真实 Mac 的原生高性能会话仍待完整验收。
+
+包使用临时签名，未做 Apple Developer ID 签名或公证。将校验文件与 ZIP 放在同一目录，执行 `shasum -a 256 -c SHA256SUMS.txt`。 [SHA-256 校验文件](https://github.com/huangyixin447/frp-multipath/releases/download/v2.4.5-macos.2/SHA256SUMS.txt) · [Apple 的打开说明](https://support.apple.com/zh-cn/102445)
+
 ## FRP Multipath v2.4.5-macos.1
 
 这是本 fork 的 Apple Silicon macOS 访问端发布包。解压后使用包内的 `frpc-access`，运行时无需安装 Go。Windows 发布端与中继沿用上游 v2.4.5。

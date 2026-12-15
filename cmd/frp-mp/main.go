@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-const releaseVersion = "2.4.5"
+// macOS release builds set this with the linker. The default tracks upstream.
+var releaseVersion = "2.4.5"
 
 var errAlreadyRunning = errors.New("此目录已有转发进程")
 

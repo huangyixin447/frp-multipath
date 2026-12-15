@@ -4,6 +4,8 @@ set -euo pipefail
 version="${1:-v2.4.5-macos.2}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 outdir="${2:-$root/release/macos}"
+mkdir -p "$outdir"
+outdir="$(cd "$outdir" && pwd)"
 pkg_name="FRP-Multipath-${version}-darwin-arm64"
 zip_name="${pkg_name}.zip"
 
@@ -14,17 +16,40 @@ go test -count=1 ./cmd/frp-mp ./pkg/multipath
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 stage="$work/$pkg_name"
-mkdir -p "$stage" "$outdir"
+mkdir -p "$stage/licenses"
 
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o "$stage/frpc-access" ./cmd/frp-mp
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.releaseVersion=${version#v}" -o "$stage/frpc-access" ./cmd/frp-mp
 cp "$stage/frpc-access" "$stage/frpc"
 chmod 755 "$stage/frpc-access" "$stage/frpc"
 
-/usr/bin/codesign --verify "$stage/frpc-access"
-/usr/bin/codesign --verify "$stage/frpc"
+/usr/bin/codesign --verify --strict "$stage/frpc-access"
+/usr/bin/codesign --verify --strict "$stage/frpc"
 
 cp "$root/LICENSE" "$stage/LICENSE"
 cp "$root/NOTICE" "$stage/NOTICE"
+
+go_root="$(go env GOROOT)"
+cp "$go_root/LICENSE" "$stage/licenses/Go-LICENSE.txt"
+cp "$go_root/PATENTS" "$stage/licenses/Go-PATENTS.txt"
+go version -m "$stage/frpc-access" |
+    awk '$1 == "dep" {print $2, $3}' >"$stage/licenses/modules.txt"
+test -s "$stage/licenses/modules.txt"
+while read -r module module_version; do
+    module_dir="$(go list -m -f '{{if .Replace}}{{.Replace.Dir}}{{else}}{{.Dir}}{{end}}' "$module")"
+    test -n "$module_dir"
+    license_dir="$stage/licenses/${module//\//__}"
+    mkdir -p "$license_dir"
+    if ! test -f "$module_dir/LICENSE"; then
+        printf 'Missing LICENSE for %s %s\n' "$module" "$module_version" >&2
+        exit 1
+    fi
+    cp "$module_dir/LICENSE" "$license_dir/"
+    for notice in NOTICE PATENTS COPYRIGHT COPYING; do
+        if test -f "$module_dir/$notice"; then
+            cp "$module_dir/$notice" "$license_dir/"
+        fi
+    done
+done <"$stage/licenses/modules.txt"
 
 cat >"$stage/frpc-access.example.toml" <<'EOF'
 # FRP Multipath macOS 访问端示例配置（同时支持 Windows RDP 与 Mac 高性能屏幕共享）
@@ -90,6 +115,7 @@ FRP Multipath Apple Silicon macOS 统一发行包
    ./frpc-access connect -c ./frpc-access.toml -target windows-desktop
    ./frpc-access connect -c ./frpc-access.toml -target mac-mini
    - Windows 目标启动或复用后台转发，并自动打开 Microsoft Windows App。关闭发起连接的终端后可继续使用。
+   - 在 Windows App 的「设备」中保存本机入口（例如 127.0.0.1:16388）和 Windows 登录凭据。后台转发运行时可双击该设备连接。
    - mac-screen 目标仅在创建临时点对点网卡（默认 10.77.61.1）时申请本机 sudo 权限，随后立即降权为普通用户并打开原生「屏幕共享」。
 3. 用 ./frpc-access status -c ./frpc-access.toml 查看多路分支状态。Windows 目标用 ./frpc-access stop -c ./frpc-access.toml 停止；mac-screen 目标在启动窗口按 Control+C 停止。
 
@@ -104,7 +130,8 @@ FRP Multipath Apple Silicon macOS 统一发行包
 三、校验说明
 将 SHA256SUMS.txt 与未解压的 ZIP 放在同一目录执行：
   shasum -a 256 -c SHA256SUMS.txt
-本包使用 Go 临时签名，未做 Apple Developer ID 公证；如系统首次拦截运行，请核对校验和后按 Apple 指引允许运行。
+本包使用临时签名，未做 Apple Developer ID 签名或 Apple 公证。macOS 首次运行可能提示无法验证开发者。
+Apple 的打开说明：https://support.apple.com/zh-cn/102445
 EOF
 
 chmod 600 "$stage/frpc-access.example.toml" "$stage/frpc-mac-screen.example.toml"
