@@ -16,6 +16,11 @@ func TestManagementCreatesAndImportsLocalTarget(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	static := EndpointPair{Name: "existing", Credential: strings.Repeat("ab12", 16)}
+	statePath := func() string {
+		dir := t.TempDir()
+		requireOK(t, os.Chmod(dir, 0o700))
+		return filepath.Join(dir, "state.json")
+	}
 	start := func(config *ManagementConfig) (Relay, *RelayListener, string) {
 		t.Helper()
 		relay := Relay{Name: "test", Address: addr(localPort(t, true)), TCPAddress: addr(localPort(t, false))}
@@ -28,10 +33,10 @@ func TestManagementCreatesAndImportsLocalTarget(t *testing.T) {
 		t.Cleanup(func() { _ = listener.Close() })
 		return relay, listener, file
 	}
-	firstRelay, first, config := start(&ManagementConfig{StateFile: filepath.Join(t.TempDir(), "state.json")})
+	firstRelay, first, config := start(&ManagementConfig{StateFile: statePath()})
 	firstRelay.Name = "first"
 	previousKey := strings.Repeat("ef12", 16)
-	previousPath := filepath.Join(t.TempDir(), "state.json")
+	previousPath := statePath()
 	previousState := `[{"name":"saved-before-upgrade","credential":"` + previousKey + `","synced":false}]`
 	requireOK(t, os.WriteFile(previousPath, []byte(previousState), 0o600))
 	secondRelay, second, secondConfig := start(&ManagementConfig{StateFile: previousPath})

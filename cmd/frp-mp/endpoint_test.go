@@ -108,7 +108,6 @@ func TestUDPReorderReplicateStableBackend(t *testing.T) {
 	user := udp()
 	a := newEndpoint(ctx, false, "")
 	b := newEndpoint(ctx, true, target.LocalAddr().String())
-	go a.readIngressUDP(ingress, rdp)
 	frames := make(chan []byte, 128)
 	a.send = func(x []byte, d bool) int {
 		p, _ := decode(x)
@@ -120,6 +119,7 @@ func TestUDPReorderReplicateStableBackend(t *testing.T) {
 		return 2
 	}
 	b.send = func(x []byte, d bool) int { a.receive(x, d); a.receive(x, d); return 2 }
+	go a.readIngressUDP(ingress, rdp)
 	defer func() {
 		b.mu.Lock()
 		for _, u := range b.udp {
