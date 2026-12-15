@@ -2,22 +2,36 @@
 
 FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 Windows 远程桌面（RDP）的体验而开发。它在多条线路上重复发送数据，以额外带宽换取较少的交互卡顿。Windows 端和中继可下载上游发行包。 [上游发行版](https://github.com/ozil56/frp-multipath/releases/latest)
 
-## macOS 客户端与被控端
+## macOS 客户端
 
-[下载 Apple Silicon ZIP（v2.4.5-macos.1）](https://github.com/huangyixin447/frp-multipath/releases/download/v2.4.5-macos.1/FRP-Multipath-v2.4.5-macos.1-darwin-arm64.zip) · [发布说明](https://github.com/huangyixin447/frp-multipath/releases/tag/v2.4.5-macos.1)
+同一个 Mac 访问端 `frpc-access` 可以连接 Windows 远程桌面，也可以连接 Mac 原生高性能屏幕共享。两个目标可以写在同一份 `frpc-access.toml` 里，用 `connect -target` 选择。两种连接共用 FRP Multipath 中继。
 
-当前分支支持将 **访问 Windows（RDP）** 与 **Mac 原生高性能屏幕共享** 统一整合到同一套 `frp-multipath` 发行包中（含 `frpc-access` 与 `frpc`），并保持与上游 `ozil56/frp-multipath v2.4.5` 的 `frps` 中继及 Windows `frpc.exe` 完全兼容：
+| 从 Mac 访问 | 被控端程序与配置 | Mac 上打开的应用 |
+|---|---|---|
+| Windows | 上游 v2.4.5 的 `frpc.exe` 与 `frpc.toml` | Microsoft Windows App |
+| Mac | 本仓库构建的 `frpc` 与 `frpc.toml`，目标配置 `mode = "mac-screen"` | macOS 原生「屏幕共享」 |
 
-1. **Mac 访问 Windows**：在 Mac 安装 Microsoft Windows App，Windows 发布端和中继沿用上游 v2.4.5。在 `frpc-access.toml` 中按普通目标填写 `localPort = 16388` 等回环端口。
-2. **Mac 访问 Mac（高性能屏幕共享）**：被控 Mac mini 开启「屏幕共享」后用包内 `frpc` 发布（配置 `mode = "mac-screen"`、`localPort = 5900`，无需 `sudo`）。主控 MacBook 在同一份 `frpc-access.toml` 中添加 `mode = "mac-screen"` 目标（默认 `10.77.61.1:5900`）。
+后台转发和高性能屏幕共享可从本仓库当前源码构建。已有的 Apple Silicon 下载包 `v2.4.5-macos.1` 提供 Windows RDP 访问，使用前台转发。该包使用临时签名，首次运行可能需要在 macOS 中手动允许。 [构建当前版本](BUILD-MULTIPATH.txt) · [下载 v2.4.5-macos.1](https://github.com/huangyixin447/frp-multipath/releases/tag/v2.4.5-macos.1) · [Apple 的打开说明](https://support.apple.com/zh-cn/102445)
+
+### Mac 访问 Windows
+
+Windows 被控端发布本机的 RDP 端口，通常为 `3389`。把中继地址、目标名和该目标的 FRP 密钥填进 Mac 的 `frpc-access.toml`，将 `localPort` 设为 Mac 上的空闲端口，例如 `16388`。在 Mac 访问端程序目录执行以下命令，把 `desktop` 换成实际目标名。
 
 ```sh
 chmod 600 ./frpc-access.toml
-./frpc-access check -c ./frpc-access.toml
-./frpc-access connect -c ./frpc-access.toml -target <目标名>
+./frpc-access check -c ./frpc-access.toml &&
+./frpc-access connect -c ./frpc-access.toml -target desktop
 ```
 
-`connect` 会按目标类型自动拉起 **Microsoft Windows App** 或原生 **「屏幕共享」**；连接 `mac-screen` 目标时仅在创建临时点对点 `utun` 接口（`10.77.61.1`）瞬间申请本机 `sudo` 权限，随后立即降权为普通用户并保持原多中继、按需连接和 `status` 查询行为。按 Control+C 停止转发。 [macOS 部署与状态查询](doc/multipath-setup.md#在-macos-使用-windows-app) · [从源码构建](BUILD-MULTIPATH.txt)
+`connect` 启动或复用当前 macOS 登录会话中的后台转发，再打开 Windows App。关闭终端后可继续使用。运行 `./frpc-access status -c ./frpc-access.toml` 查看各条分支，运行 `./frpc-access stop -c ./frpc-access.toml` 停止转发。用同一份配置切换目标前，先停止当前转发。
+
+想免去重复输入 Windows 密码，可在 Windows App 的「设备」中添加一台电脑，地址填写访问端的本机入口，例如 `127.0.0.1:16388`，然后为该设备选择保存的凭据。后台转发运行期间，双击这张设备卡片即可使用保存的 Windows 账号。 [Mac 访问 Windows 部署步骤](doc/multipath-setup.md#在-macos-使用-windows-app) · [Microsoft 凭据设置](https://learn.microsoft.com/zh-cn/windows-app/user-account-settings-add-remove-manage)
+
+### Mac 访问 Mac
+
+两端都使用运行 macOS Sonoma 14 或更新版本的 Apple Silicon Mac。被控端开启「屏幕共享」，用 `frpc` 发布本机的 `mac-screen` 目标。主控端使用 `frpc-access connect -c ./frpc-access.toml -target mac-mini`，把 `mac-mini` 换成实际目标名。主控端会按需申请 `sudo` 创建临时网络接口，随后以普通用户转发并打开「屏幕共享」，登录时选「高性能」。这条路径目前在终端前台运行，按 Control+C 停止。 [两端配置示例](doc/multipath-setup.md#macos-高性能屏幕共享mac-screen) · [Apple 高性能屏幕共享要求](https://support.apple.com/guide/remote-desktop/apdf8e09f5a9/mac)
+
+Mac 访问 Windows 已用上游 v2.4.5 发布端和两台公网中继实测登录，四条 TCP/TLS 和 QUIC/UDP 分支均有流量。RDP 后台启动、复用和停止已在 macOS 本机验证。Mac 高性能屏幕共享的自动化测试覆盖了双中继转发、单中继断开和空闲后重新连接的 UDP 首包，两台真实 Mac 的原生高性能会话仍待完整验收。
 
 ## 为什么做这个项目
 

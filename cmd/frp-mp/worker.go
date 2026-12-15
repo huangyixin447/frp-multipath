@@ -23,8 +23,9 @@ type liveTarget struct {
 }
 
 type workerOptions struct {
-	onlyTarget string
-	utunFD     int
+	onlyTarget    string
+	utunFD        int
+	rdpBackground bool
 }
 
 func resolvePath(config, file string) string {
@@ -57,6 +58,9 @@ func prepareConfigWithOptions(ctx context.Context, file string, c releaseConfig,
 	seen := map[string]bool{}
 	var out []liveTarget
 	for _, t := range c.Targets {
+		if opts.rdpBackground && (t.Role != "ingress" || t.Mode != "") {
+			return nil, fmt.Errorf("%s: 后台转发仅用于 Windows RDP 访问目标", t.Name)
+		}
 		cc := multipath.ClientConfig{Relays: c.Relays, CAFile: resolvePath(file, c.CAFile), CertFile: resolvePath(file, t.CertFile), KeyFile: resolvePath(file, t.KeyFile), Target: t.Name, Role: t.Role, Credential: t.Credential, CAPEM: c.CAPEM}
 		if t.Credential == "" {
 			cert, err := tls.LoadX509KeyPair(cc.CertFile, cc.KeyFile)
@@ -80,6 +84,9 @@ func prepareConfigWithOptions(ctx context.Context, file string, c releaseConfig,
 		}
 		cc.ConcurrentAccess = !ep.backend
 		cc.OnSuperseded = ep.onSuperseded
+		if !ep.backend && t.Mode == modeMacScreen {
+			cc.OnDemandStart = ep.resetPinnedUDPReceive
+		}
 		client, err := multipath.NewPathClient(cc, ep.receiveFrom)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", t.Name, err)
@@ -203,6 +210,10 @@ func serveWorker(ctx context.Context, file string, onReady func(*generation) err
 
 func serveWorkerWithOptions(ctx context.Context, file string, opts workerOptions, onReady func(*generation) error) error {
 	var status atomic.Pointer[workerStatus]
+	var backgroundConfig string
+	if opts.rdpBackground {
+		backgroundConfig = file
+	}
 	closeStatus, err := serveStatus(ctx, file, func(w io.Writer) { status.Load().write(w) })
 	if err != nil {
 		return fmt.Errorf("status listener: %w", err)
@@ -302,7 +313,7 @@ func serveWorkerWithOptions(ctx context.Context, file string, opts workerOptions
 			}
 		}
 		if previous := status.Load(); previous == nil || previous.generation != current || previous.err != nil || err != nil {
-			status.Store(&workerStatus{generation: current, err: err})
+			status.Store(&workerStatus{generation: current, err: err, backgroundConfig: backgroundConfig})
 		}
 	}
 	ticker := time.NewTicker(time.Second)

@@ -68,6 +68,22 @@ func (e *endpoint) detachPinnedUDP(id uint64) {
 	delete(e.udp, id)
 }
 
+// The viewer keeps its UDP sockets across visits, but a new publisher visit
+// starts with fresh sequence numbers. Clear only the old receive state.
+func (e *endpoint) resetPinnedUDPReceive() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, f := range e.udp {
+		if f.pinned {
+			f.mu.Lock()
+			f.highest = 0
+			clear(f.delivered[:])
+			clear(f.partial)
+			f.mu.Unlock()
+		}
+	}
+}
+
 func (e *endpoint) newUDP(id uint64, svc byte) *udpFlow {
 	f := &udpFlow{ep: e, id: id, service: svc, partial: make(map[uint64]*assembly)}
 	f.used.Store(time.Now().UnixNano())

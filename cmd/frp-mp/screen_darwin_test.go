@@ -317,13 +317,50 @@ func TestMacScreenMultipath(t *testing.T) {
 		measureMacScreen(t, appleUDP[1], viewerUDP[1], peerVideoDst, r.mbps, r.duration)
 	}
 
-	// 4. Relay failover: stop relay 0 while keeping relay 1 active.
+	// 4. End the visit and advance the idle clock so a new visit starts.
+	check(client2.Close())
+	check(srv2.Close())
+	wait("ingress still has an open control stream", func() bool {
+		ing.ep.mu.Lock()
+		defer ing.ep.mu.Unlock()
+		return len(ing.ep.tcp) == 0
+	})
+	publisherPool := backTargets[0].screen
+	wait("previous visit still owns the publisher ports", func() bool {
+		publisherPool.mu.Lock()
+		defer publisherPool.mu.Unlock()
+		return publisherPool.owner == nil
+	})
+	ing.ep.prune(time.Now().Add(2 * reconnectGrace))
+	wait("ingress did not disconnect after becoming idle", func() bool {
+		return len(ing.paths.Ready()) == 0
+	})
+
+	client3, srv3 := dialViewerTCP()
+	defer client3.Close()
+	defer srv3.Close()
+	wait("new visit did not establish all 4 relay branches", func() bool {
+		return len(ing.paths.Ready()) == 4
+	})
+	for lane, conn := range viewerUDP {
+		want := bytes.Repeat([]byte{byte(80 + lane)}, 1386)
+		dst := net.UDPAddrFromAddrPort(netip.AddrPortFrom(peerIP, uint16(base+lane)))
+		_, err := appleUDP[lane].WriteToUDP(want, dst)
+		check(err)
+		check(conn.SetReadDeadline(time.Now().Add(4 * time.Second)))
+		n, err := conn.Read(buf)
+		if err != nil || !bytes.Equal(buf[:n], want) {
+			t.Fatalf("first UDP datagram on lane %d after a new visit: bytes=%d, err=%v", lane, n, err)
+		}
+	}
+
+	// 5. Relay failover: stop relay 0 while keeping relay 1 active.
 	check(relayClosers[0]())
-	check(srv2.SetDeadline(time.Now().Add(4 * time.Second)))
-	check(client2.SetDeadline(time.Now().Add(4 * time.Second)))
-	_, err = srv2.Write([]byte("after-failover"))
+	check(srv3.SetDeadline(time.Now().Add(4 * time.Second)))
+	check(client3.SetDeadline(time.Now().Add(4 * time.Second)))
+	_, err = srv3.Write([]byte("after-failover"))
 	check(err)
-	_, err = io.ReadFull(client2, buf[:14])
+	_, err = io.ReadFull(client3, buf[:14])
 	check(err)
 	if string(buf[:14]) != "after-failover" {
 		t.Fatalf("TCP failover mismatch: %q", buf[:14])

@@ -89,9 +89,9 @@ FRP Multipath Apple Silicon macOS 统一发行包
 2. 连接指定目标（若仅有一个目标可省略 -target）：
    ./frpc-access connect -c ./frpc-access.toml -target windows-desktop
    ./frpc-access connect -c ./frpc-access.toml -target mac-mini
-   - Windows 目标会自动拉起 Microsoft Windows App。
+   - Windows 目标启动或复用后台转发，并自动打开 Microsoft Windows App。关闭发起连接的终端后可继续使用。
    - mac-screen 目标仅在创建临时点对点网卡（默认 10.77.61.1）时申请本机 sudo 权限，随后立即降权为普通用户并打开原生「屏幕共享」。
-3. 按 Control+C 停止转发。另一终端可用 ./frpc-access status -c ./frpc-access.toml 查看多路分支状态。
+3. 用 ./frpc-access status -c ./frpc-access.toml 查看多路分支状态。Windows 目标用 ./frpc-access stop -c ./frpc-access.toml 停止；mac-screen 目标在启动窗口按 Control+C 停止。
 
 二、发布本机 Mac 屏幕共享（在被控 Mac mini 上执行）
 1. 在「系统设置 -> 通用 -> 共享」开启「屏幕共享」。

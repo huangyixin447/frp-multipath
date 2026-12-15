@@ -29,7 +29,7 @@ Linux 中继的启动示例为 `./frps -c frps.toml --multipath-config relay.jso
 
 ## 在 macOS 使用 Windows App
 
-按 [源码构建说明](../BUILD-MULTIPATH.txt) 构建名为 `frpc-access` 的程序。将原有 Windows **访问端** TOML 和它引用的证书文件放入自己的私有目录。保留相对路径和原有目标名称、密钥、中继配置。
+按 [源码构建说明](../BUILD-MULTIPATH.txt) 构建名为 `frpc-access` 的程序。把各台中继的地址、目标名和该目标的 FRP 密钥写入 `frpc-access.toml`，为 `localPort` 填一个 Mac 本机空闲端口，例如 `16388`。也可复用 Windows **访问端** TOML。配置放在私有目录，若引用了证书文件，复制时保留相对路径。
 
 ```sh
 chmod 600 ./frpc-access.toml
@@ -37,9 +37,13 @@ chmod 600 ./frpc-access.toml
 ./frpc-access connect -c ./frpc-access.toml
 ```
 
-配置有多个访问目标时，追加 `-target desktop`，把 `desktop` 换成目标名。`connect` 等本机监听成功后，通过临时 `.rdp` 文件打开 Windows App。Windows 账号在 Windows App 中输入。转发在终端前台运行，按 Control+C 结束。
+配置有多个访问目标时，追加 `-target desktop`，把 `desktop` 换成目标名。`connect` 在当前 macOS 登录会话中启动用户级后台转发。本机端口就绪后自动打开 Windows App，Windows 账号在 Windows App 中输入。重复连接同一个目标会复用后台转发，关闭发起连接的终端后可继续使用。
 
-也可以运行 `./frpc-access run -c ./frpc-access.toml`，在 RDP 应用中手工连接配置的回环地址，例如 `127.0.0.1:16388`。在另一窗口执行 `./frpc-access status -c ./frpc-access.toml` 查看 JSON 状态。访问端按需连接中继，空闲时显示待命。配置所在目录用于本机进程锁和状态套接字，每个同时运行的配置请使用独立私有目录以及独立本机端口。
+运行 `./frpc-access status -c ./frpc-access.toml` 查看转发状态，运行 `./frpc-access stop -c ./frpc-access.toml` 停止该配置的后台转发。使用同一份配置切换目标前，先停止当前转发。需要同时访问多个目标时，使用各自的配置目录和本机端口。
+
+若希望重复连接时使用已保存的 Windows 登录凭据，打开 Windows App 的「设备」，添加一台电脑并将地址设为本机入口（如 `127.0.0.1:16388`）。在该设备的设置里选择或新增已保存的凭据，然后保存设备。后台转发运行期间，可直接双击该设备连接。FRP 目标密钥仍保存在 TOML，Windows 登录密码由 Windows App 管理。 [Microsoft 凭据设置](https://learn.microsoft.com/zh-cn/windows-app/user-account-settings-add-remove-manage)
+
+也可以运行 `./frpc-access run -c ./frpc-access.toml` 在前台调试，再在 RDP 应用中手工连接配置的回环地址，例如 `127.0.0.1:16388`。前台命令用 Control+C 停止。访问端按需连接中继，空闲时显示待命。
 
 ## macOS 高性能屏幕共享（mac-screen）
 
@@ -103,7 +107,7 @@ credential = "REPLACE_DESKTOP"
 
 - 中继的 `name` 可选，省略时显示地址。目标的 `name` 必填，用于在发布端、访问端和中继之间匹配同一个目标。
 - `endpoint` 同时启用 QUIC/UDP 和 TLS/TCP。分别配置时，`udpAddress` 指 QUIC/UDP，`tcpAddress` 指 TLS/TCP。只填写 `udpAddress` 时仅建立 QUIC 路径。
-- `localPort` 使用 `127.0.0.1`。发布端也可以用 `local = "192.168.1.50:3389"` 连接可达的局域网服务。访问端的 `local` 始终是回环监听，例如 `127.0.0.1:16388` 或 `[::1]:16388`。
+- 普通 RDP 目标的 `localPort` 使用 `127.0.0.1`。发布端也可以用 `local = "192.168.1.50:3389"` 连接可达的局域网服务。RDP 访问端的 `local` 使用回环地址，例如 `127.0.0.1:16388` 或 `[::1]:16388`。`mac-screen` 访问端使用临时接口地址，例如 `10.77.61.1:5900`。
 - 在 frps 管理页的 **Proxies → Multi-Relay → Relay connection** 可查看本机监听端口，再点击 **Copy [[relays]]**。默认使用管理页的域名，可改为客户端实际使用的主机名或 IP。如果做了外部端口映射，请在复制后填入外部端口。
 
 ## 使用访问端面板

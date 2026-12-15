@@ -49,6 +49,9 @@ func execute(args []string) error {
 		target = flags.String("target", "", "access target to open in Windows App or Screen Sharing")
 		utunFD = flags.Int("utun-fd", 0, "inherited utun descriptor for mac-screen")
 	}
+	if command == "rdp-worker" {
+		target = flags.String("target", "", "Windows RDP access target")
+	}
 	if command == "migrate" {
 		output = flags.String("out", "", "new TOML configuration file")
 		logPath = flags.String("log", "", "optional log.to")
@@ -115,6 +118,10 @@ func execute(args []string) error {
 		return runWorker(ctx, filePath, nil)
 	case "connect":
 		return connectTarget(ctx, filePath, *target, *utunFD)
+	case "rdp-worker":
+		return runRDPWorker(ctx, filePath, *target)
+	case "stop":
+		return stopRDP(ctx, filePath)
 	case "service":
 		return runService(*name, filePath)
 	case "tray", "settings":
@@ -135,7 +142,7 @@ func execute(args []string) error {
 		}
 		return runPanel(filePath)
 	default:
-		return fmt.Errorf("commands: run, connect (macOS), service, tray, settings, status, check, migrate, version")
+		return fmt.Errorf("commands: run, connect/stop (macOS), service, tray, settings, status, check, migrate, version")
 	}
 }
 func main() {

@@ -52,13 +52,17 @@ func readStatus(ctx context.Context, config string, value any) error {
 }
 
 type workerStatus struct {
-	generation *generation
-	err        error
+	generation       *generation
+	err              error
+	backgroundConfig string
 }
 
 func (s *workerStatus) write(w io.Writer) {
 	status := map[string]any{"at": time.Now().UTC(), "pid": os.Getpid(), "version": releaseVersion, "targets": []any{}}
 	if s != nil {
+		if s.backgroundConfig != "" {
+			status["backgroundConfig"] = s.backgroundConfig
+		}
 		if s.err != nil {
 			status["error"] = s.err.Error()
 		}

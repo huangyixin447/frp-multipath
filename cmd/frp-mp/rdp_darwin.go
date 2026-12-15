@@ -6,31 +6,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 )
-
-func rdpAddress(g *generation, target string) (string, error) {
-	var address string
-	for _, entry := range g.targets {
-		t := entry.config
-		if t.Role != "ingress" || (target != "" && t.Name != target) {
-			continue
-		}
-		if address != "" {
-			return "", errors.New("有多个访问目标，请使用 -target 选择")
-		}
-		address = t.Local
-	}
-	if address == "" {
-		if target != "" {
-			return "", fmt.Errorf("未找到访问目标 %q", target)
-		}
-		return "", errors.New("配置中没有访问目标")
-	}
-	return address, nil
-}
 
 func selectIngressTarget(cfg releaseConfig, target string) (targetConfig, error) {
 	resolved, err := resolveLayout(cfg, executableRole())
@@ -75,7 +53,7 @@ func connectTarget(ctx context.Context, config, target string, utunFD int) error
 	if utunFD > 0 {
 		return fmt.Errorf("目标 %q 不是 mac-screen 模式", selected.Name)
 	}
-	return runRDPWithOptions(ctx, config, selected.Name, workerOptions{onlyTarget: selected.Name}, openWindowsApp)
+	return connectBackgroundRDP(ctx, config, selected.Name, openWindowsApp)
 }
 
 func connectMacScreen(ctx context.Context, config string, cfg releaseConfig, selected targetConfig, utunFD int) error {
@@ -150,35 +128,4 @@ func openWindowsApp(ctx context.Context, file string) error {
 	cmd := exec.CommandContext(ctx, "/usr/bin/open", "-b", "com.microsoft.rdc.macos", file)
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
-}
-
-func connectRDP(ctx context.Context, config, target string) error {
-	return runRDP(ctx, config, target, openWindowsApp)
-}
-
-func runRDP(ctx context.Context, config, target string, open func(context.Context, string) error) error {
-	return runRDPWithOptions(ctx, config, target, workerOptions{}, open)
-}
-
-func runRDPWithOptions(ctx context.Context, config, target string, opts workerOptions, open func(context.Context, string) error) error {
-	dir, err := os.MkdirTemp("", "frp-rdp-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	return runWorkerWithOptions(ctx, config, opts, func(g *generation) error {
-		address, err := rdpAddress(g, target)
-		if err != nil {
-			return err
-		}
-		file := filepath.Join(dir, "Connection.rdp")
-		if err := os.WriteFile(file, []byte("full address:s:"+address+"\r\n"), 0600); err != nil {
-			return err
-		}
-		if err := open(ctx, file); err != nil {
-			return fmt.Errorf("无法启动 Windows App（%s）：%w", address, err)
-		}
-		fmt.Printf("Windows App 已打开 %s。请保持本窗口，按 Control+C 结束转发。\n", address)
-		return nil
-	})
 }
