@@ -1,6 +1,24 @@
 # FRP Multipath
 
-FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 Windows 远程桌面（RDP）的体验而开发。它在多条线路上重复发送数据，以额外带宽换取较少的交互卡顿。[下载最新版](https://github.com/ozil56/frp-multipath/releases/latest)
+FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 Windows 远程桌面（RDP）的体验而开发。它在多条线路上重复发送数据，以额外带宽换取较少的交互卡顿。Windows 端和中继可下载上游发行包。 [上游发行版](https://github.com/ozil56/frp-multipath/releases/latest)
+
+## macOS 访问 Windows
+
+macOS 上由 `frpc-access` 转发流量，通过 Microsoft Windows App 登录和操作远程桌面。被控 Windows 使用上游 `frpc.exe` 发布本机的 RDP 服务。
+
+1. 在 Windows 开启远程桌面，启动 `frpc.exe`，将目标指向本机 RDP 端口（默认 `3389`）。
+2. 在 Mac 安装 Windows App 和 Go 1.26 或更新版本。准备 `frpc-access.toml`，使用和发布端一致的中继、目标名和密钥，将本地监听端口设为 `16388` 或其他可用端口。可以复用现有的 Windows 访问端 TOML。
+3. 在本仓库根目录构建并连接。示例假定配置文件在当前目录。
+
+```sh
+CGO_ENABLED=0 go build -trimpath -o ./frpc-access ./cmd/frp-mp
+./frpc-access check -c ./frpc-access.toml
+./frpc-access connect -c ./frpc-access.toml
+```
+
+配置有多个目标时，在 `connect` 后指定 `-target <目标名称>`。保留终端窗口运行转发，按 Control+C 结束。也可用 `run` 启动转发，再在 Windows App 中手动连接配置的本机地址，例如 `127.0.0.1:16388`。 [macOS 部署与状态查询](doc/multipath-setup.md#在-macos-使用-windows-app)
+
+实机验证覆盖 Apple Silicon Mac 上的 Windows App、Windows 上的原版 v2.4.5 发布端，以及两台公网增强中继。两台中继的 QUIC/UDP 和 TCP/TLS 分支均有收发，成功进入 Windows 桌面。本轮会话观察到 RDP TCP 流量，RDP 应用层 UDP 尚未实机验证。macOS 访问端目前从源码构建。
 
 ## 为什么做这个项目
 
@@ -22,11 +40,11 @@ FRP Multipath 是基于 frp 的 TCP/UDP 多中继转发工具，最初为改善 
 
 ## 开始使用
 
+以下步骤适用于 Windows 访问端。
+
 1. 下载并解压 [v2.4.5](https://github.com/ozil56/frp-multipath/releases/tag/v2.4.5) 的 `FRP-Multipath-2.4.5.zip`。访问端和发布端支持 Windows x64，中继支持 Linux x64 和 Windows x64。
 2. 在各中继上运行增强版 `frps`。分别在发布端和访问端的程序旁准备同名 TOML。发布端用 `frpc.exe` 和 `frpc.toml`，访问端用 `frpc-access.exe` 和 `frpc-access.toml`。每个端点只需一份 TOML，依次写入所有中继。
 3. 从解压后的目录直接运行两端程序。访问机上的应用连接 TOML 中配置的本机监听地址。示例 RDP 命令为 `mstsc /v:127.0.0.1:16388`。 [部署指南](doc/multipath-setup.md)
-
-macOS 用户可以从源码构建访问端并沿用现有访问配置，通过 Windows App 连接同一个 Windows 发布端。 [macOS 使用说明](doc/multipath-setup.md#在-macos-使用-windows-app)
 
 ## Windows 访问端面板
 
