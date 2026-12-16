@@ -23,8 +23,8 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
 )
 
-func testDarwinMixedSelect(t *testing.T, cfg releaseConfig) {
-	t.Helper()
+func TestDarwinMixedTargetSelection(t *testing.T) {
+	cfg := mixedTargetsConfig(t)
 	win, err := selectIngressTarget(cfg, "desktop")
 	if err != nil || win.Name != "desktop" || win.Mode != "" {
 		t.Fatalf("select desktop = %+v, %v", win, err)
@@ -36,6 +36,17 @@ func testDarwinMixedSelect(t *testing.T, cfg releaseConfig) {
 	_, err = selectIngressTarget(cfg, "")
 	if err == nil || !strings.Contains(err.Error(), "desktop") || !strings.Contains(err.Error(), "mac-mini") {
 		t.Fatalf("expected ambiguous target error listing both targets, got: %v", err)
+	}
+}
+
+func TestScreenSharingURL(t *testing.T) {
+	for _, tc := range []struct{ address, want string }{
+		{"10.77.61.1:5900", "vnc://10.77.61.1"},
+		{"10.77.61.1:15900", "vnc://10.77.61.1:15900"},
+	} {
+		if got := screenSharingURL(netip.MustParseAddrPort(tc.address)); got != tc.want {
+			t.Errorf("screenSharingURL(%s) = %q, want %q", tc.address, got, tc.want)
+		}
 	}
 }
 
@@ -242,6 +253,20 @@ func TestMacScreenMultipath(t *testing.T) {
 		}
 		return c, srv
 	}
+	waitForControlClose := func() {
+		t.Helper()
+		wait("ingress still has an open control stream", func() bool {
+			ing.ep.mu.Lock()
+			defer ing.ep.mu.Unlock()
+			return len(ing.ep.tcp) == 0
+		})
+		publisherPool := backTargets[0].screen
+		wait("previous control connection still owns the publisher ports", func() bool {
+			publisherPool.mu.Lock()
+			defer publisherPool.mu.Unlock()
+			return publisherPool.owner == nil
+		})
+	}
 
 	// 1. Bidirectional TCP control and server-first UDP across 5901, 5900, 5902.
 	client1, srv1 := dialViewerTCP()
@@ -283,7 +308,7 @@ func TestMacScreenMultipath(t *testing.T) {
 	// 2. RFB reconnect within the same visit (verifies monotonic laneSeq and no tombstones).
 	check(client1.Close())
 	check(srv1.Close())
-	time.Sleep(150 * time.Millisecond)
+	waitForControlClose()
 
 	client2, srv2 := dialViewerTCP()
 	defer client2.Close()
@@ -298,39 +323,19 @@ func TestMacScreenMultipath(t *testing.T) {
 		t.Fatal("server-first video failed after RFB reconnect")
 	}
 
-	// 3. Multi-relay media load test (before closing a relay).
-	rates := []struct {
-		mbps     int
-		duration time.Duration
-	}{{4, time.Second}}
-	if os.Getenv("FRP_SCREEN_LOAD") != "" {
-		rates = []struct {
-			mbps     int
-			duration time.Duration
-		}{
-			{4, 3 * time.Second},
-			{8, 3 * time.Second},
-			{12, 3 * time.Second},
-		}
-	}
-	for _, r := range rates {
-		measureMacScreen(t, appleUDP[1], viewerUDP[1], peerVideoDst, r.mbps, r.duration)
+	// The optional load run measures loss and latency on the test host.
+	if os.Getenv("FRP_SCREEN_LOAD") == "1" {
+		t.Run("media_load", func(t *testing.T) {
+			for _, mbps := range []int{4, 8, 12} {
+				measureMacScreen(t, appleUDP[1], viewerUDP[1], peerVideoDst, mbps, 3*time.Second)
+			}
+		})
 	}
 
-	// 4. End the visit and advance the idle clock so a new visit starts.
+	// 3. End the visit and advance the idle clock so a new visit starts.
 	check(client2.Close())
 	check(srv2.Close())
-	wait("ingress still has an open control stream", func() bool {
-		ing.ep.mu.Lock()
-		defer ing.ep.mu.Unlock()
-		return len(ing.ep.tcp) == 0
-	})
-	publisherPool := backTargets[0].screen
-	wait("previous visit still owns the publisher ports", func() bool {
-		publisherPool.mu.Lock()
-		defer publisherPool.mu.Unlock()
-		return publisherPool.owner == nil
-	})
+	waitForControlClose()
 	ing.ep.prune(time.Now().Add(2 * reconnectGrace))
 	wait("ingress did not disconnect after becoming idle", func() bool {
 		return len(ing.paths.Ready()) == 0
@@ -354,8 +359,11 @@ func TestMacScreenMultipath(t *testing.T) {
 		}
 	}
 
-	// 5. Relay failover: stop relay 0 while keeping relay 1 active.
+	// 4. Relay failover: stop relay 0 while keeping relay 1 active.
 	check(relayClosers[0]())
+	wait("ingress did not release the stopped relay's branches", func() bool {
+		return len(ing.paths.Ready()) == 2
+	})
 	check(srv3.SetDeadline(time.Now().Add(4 * time.Second)))
 	check(client3.SetDeadline(time.Now().Add(4 * time.Second)))
 	_, err = srv3.Write([]byte("after-failover"))
@@ -425,7 +433,7 @@ func measureMacScreen(t *testing.T, src *net.UDPConn, dst net.Conn, target *net.
 	loss := 100 * float64(n-got) / float64(n)
 	t.Logf("%d Mbps (%s): %d/%d (loss %.2f%%), p50=%v p95=%v p99=%v, last=%v",
 		mbps, duration, got, n, loss, r.samples[got/2], r.samples[got*95/100], r.samples[got*99/100], r.last)
-	if got < n*95/100 {
+	if got*100 < n*95 {
 		t.Fatalf("%d Mbps: loss %.2f%% exceeded 5%% (%d/%d)", mbps, loss, got, n)
 	}
 }

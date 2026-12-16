@@ -43,7 +43,7 @@ chmod 600 ./frpc-access.toml
 
 若希望重复连接时使用已保存的 Windows 登录凭据，打开 Windows App 的「设备」，添加一台电脑并将地址设为本机入口（如 `127.0.0.1:16388`）。在该设备的设置里选择或新增已保存的凭据，然后保存设备。后台转发运行期间，可直接双击该设备连接。FRP 目标密钥仍保存在 TOML，Windows 登录密码由 Windows App 管理。 [Microsoft 凭据设置](https://learn.microsoft.com/zh-cn/windows-app/user-account-settings-add-remove-manage)
 
-也可以运行 `./frpc-access run -c ./frpc-access.toml` 在前台调试，再在 RDP 应用中手工连接配置的回环地址，例如 `127.0.0.1:16388`。前台命令用 Control+C 停止。访问端按需连接中继，空闲时显示待命。
+使用仅含普通 RDP 目标的配置时，也可以运行 `./frpc-access run -c ./frpc-access.toml` 在前台调试，再在 RDP 应用中手工连接配置的回环地址，例如 `127.0.0.1:16388`。前台命令用 Control+C 停止。访问端按需连接中继，空闲时显示待命。
 
 ## macOS 高性能屏幕共享（mac-screen）
 
@@ -72,6 +72,8 @@ credential = "REPLACE_MAC_KEY"
 ```
 
 运行 `./frpc-access connect -c ./frpc-access.toml -target mac-mini`。程序先以普通用户校验配置与凭据，使用 `sudo` 创建临时点对点 `utun` 接口，再以原用户运行转发并打开「屏幕共享」。在系统应用中选择「高性能」登录。按 Control+C 结束转发并释放临时接口。
+
+访问端的临时接口使用本机未占用的私有或 CGNAT IPv4 地址，末位须在 1–253。程序将下一个地址用作接口对端。高性能模式的部署示例使用系统要求的 UDP 5900、5901 和 5902。 [Apple 高性能屏幕共享要求](https://support.apple.com/guide/remote-desktop/apdf8e09f5a9/mac)
 
 ## Windows 开机启动
 

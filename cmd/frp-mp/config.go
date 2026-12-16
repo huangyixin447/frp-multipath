@@ -275,9 +275,6 @@ func validateLayout(cfg releaseConfig) error {
 					}
 				}
 			} else {
-				if localIP.IsLoopback() || localIP.IsUnspecified() {
-					return fmt.Errorf("%s: mac-screen 访问端不能使用回环或未指定地址 %s", t.Name, localIP)
-				}
 				if _, err := screenPeerIP(localIP); err != nil {
 					return fmt.Errorf("%s: %w", t.Name, err)
 				}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
@@ -57,7 +58,7 @@ func connectTarget(ctx context.Context, config, target string, utunFD int) error
 }
 
 func connectMacScreen(ctx context.Context, config string, cfg releaseConfig, selected targetConfig, utunFD int) error {
-	miniIP, _, err := parseIPv4HostPort(selected.Local)
+	miniIP, port, err := parseIPv4HostPort(selected.Local)
 	if err != nil {
 		return err
 	}
@@ -99,8 +100,9 @@ func connectMacScreen(ctx context.Context, config string, cfg releaseConfig, sel
 		} else {
 			fmt.Printf("mac-screen 本地接口已就绪（%s），中继仍在连接中。\n", selected.Name)
 		}
-		fmt.Printf("请在原生「屏幕共享」连接 %s，选择「高性能」。保持此窗口打开，按 Control+C 退出。\n", miniIP)
-		openScreenSharing(miniIP)
+		address := netip.AddrPortFrom(miniIP, uint16(port))
+		fmt.Printf("请在原生「屏幕共享」连接 %s，选择「高性能」。保持此窗口打开，按 Control+C 退出。\n", address)
+		openScreenSharing(ctx, address)
 		return nil
 	})
 }

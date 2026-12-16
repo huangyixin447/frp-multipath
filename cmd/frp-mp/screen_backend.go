@@ -29,9 +29,11 @@ func parseIPv4HostPort(s string) (netip.Addr, int, error) {
 	return ip.Unmap(), port, nil
 }
 
+var screenCGNAT = netip.MustParsePrefix("100.64.0.0/10")
+
 func screenPeerIP(target netip.Addr) (netip.Addr, error) {
-	if !target.Is4() {
-		return netip.Addr{}, errors.New("mac-screen 仅支持 IPv4 地址")
+	if !target.Is4() || (!target.IsPrivate() && !screenCGNAT.Contains(target)) {
+		return netip.Addr{}, fmt.Errorf("mac-screen 访问端需要私有或 CGNAT IPv4 地址：%s", target)
 	}
 	b := target.As4()
 	if b[3] < 1 || b[3] > 253 {

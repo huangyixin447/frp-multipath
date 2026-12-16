@@ -18,22 +18,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var privateScreenRanges = []netip.Prefix{
-	netip.MustParsePrefix("10.0.0.0/8"),
-	netip.MustParsePrefix("172.16.0.0/12"),
-	netip.MustParsePrefix("192.168.0.0/16"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-}
-
-func isPrivateOrCGNAT(ip netip.Addr) bool {
-	for _, p := range privateScreenRanges {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
-
 func rejectRootCommand() error {
 	if os.Geteuid() == 0 {
 		return errors.New("请以普通用户运行，mac-screen 模式仅在创建临时接口时按需调用 sudo")
@@ -104,16 +88,16 @@ func provisionUTUN(args []string) error {
 		return err
 	}
 	localIP, err := netip.ParseAddr(*local)
-	if err != nil || !localIP.Is4() || localIP.IsLoopback() || localIP.IsUnspecified() || !isPrivateOrCGNAT(localIP) {
+	if err != nil {
 		return fmt.Errorf("无效的 mac-screen 目标地址 %q", *local)
 	}
-	peerIP, err := netip.ParseAddr(*peer)
-	if err != nil || !peerIP.Is4() || peerIP.IsLoopback() || peerIP.IsUnspecified() || !isPrivateOrCGNAT(peerIP) {
-		return fmt.Errorf("无效的 mac-screen 对端地址 %q", *peer)
-	}
 	wantPeer, err := screenPeerIP(localIP)
+	if err != nil {
+		return err
+	}
+	peerIP, err := netip.ParseAddr(*peer)
 	if err != nil || peerIP != wantPeer {
-		return fmt.Errorf("mac-screen 对端地址不匹配：%s", peerIP)
+		return fmt.Errorf("mac-screen 对端地址不匹配：%q", *peer)
 	}
 	if isLocalIPv4(localIP) || isLocalIPv4(peerIP) {
 		return fmt.Errorf("屏幕共享专用地址 %s 已被占用，请先退出另一个连接", localIP)

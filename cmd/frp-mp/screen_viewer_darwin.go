@@ -225,8 +225,15 @@ func startMacScreenIngress(ctx context.Context, ep *endpoint, target targetConfi
 	return attachScreenViewer(ctx, ep, f, targetIP, basePort)
 }
 
-func openScreenSharing(targetIP netip.Addr) {
-	if err := exec.Command("/usr/bin/open", "vnc://"+targetIP.String()).Run(); err != nil {
-		fmt.Printf("请手动打开「屏幕共享」并连接 %s。\n", targetIP)
+func screenSharingURL(address netip.AddrPort) string {
+	if address.Port() == 5900 {
+		return "vnc://" + address.Addr().String()
+	}
+	return "vnc://" + address.String()
+}
+
+func openScreenSharing(ctx context.Context, address netip.AddrPort) {
+	if err := exec.CommandContext(ctx, "/usr/bin/open", "-b", "com.apple.ScreenSharing", screenSharingURL(address)).Run(); err != nil {
+		fmt.Printf("请手动打开「屏幕共享」并连接 %s。\n", address)
 	}
 }

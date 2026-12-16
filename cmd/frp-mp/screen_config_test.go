@@ -5,8 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/fatedier/frp/pkg/multipath"
@@ -60,6 +58,18 @@ func TestMacScreenConfigDefaultsAndValidation(t *testing.T) {
 		}
 	})
 
+	t.Run("CGNAT ingress", func(t *testing.T) {
+		cfg := releaseConfig{
+			Relays: relay,
+			Targets: []targetConfig{
+				{Name: "mac-in", Role: "ingress", Mode: modeMacScreen, Local: "100.64.1.1:15900", Credential: key1},
+			},
+		}
+		if _, err := resolveLayout(cfg, ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	badCases := []struct {
 		name   string
 		target targetConfig
@@ -83,6 +93,10 @@ func TestMacScreenConfigDefaultsAndValidation(t *testing.T) {
 		{
 			name:   "loopback ingress",
 			target: targetConfig{Name: "bad", Role: "ingress", Mode: modeMacScreen, Local: "127.0.0.1:5900", Credential: key1},
+		},
+		{
+			name:   "public ingress",
+			target: targetConfig{Name: "bad", Role: "ingress", Mode: modeMacScreen, Local: "192.0.2.50:5900", Credential: key1},
 		},
 		{
 			name:   "port above 65533",
@@ -110,17 +124,19 @@ func TestMacScreenConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
-func TestMixedTargetsSelectionAndIsolation(t *testing.T) {
-	rdpKey := testHexCredential(t)
-	macKey := testHexCredential(t)
-	cfg := releaseConfig{
+func mixedTargetsConfig(t *testing.T) releaseConfig {
+	t.Helper()
+	return releaseConfig{
 		Relays: []multipath.Relay{{Endpoint: "127.0.0.1:46500"}},
 		Targets: []targetConfig{
-			{Name: "desktop", Role: "ingress", LocalPort: 16388, Credential: rdpKey},
-			{Name: "mac-mini", Role: "ingress", Mode: modeMacScreen, Credential: macKey},
+			{Name: "desktop", Role: "ingress", LocalPort: 16388, Credential: testHexCredential(t)},
+			{Name: "mac-mini", Role: "ingress", Mode: modeMacScreen, Credential: testHexCredential(t)},
 		},
 	}
+}
 
+func TestMixedTargetsSelectionAndIsolation(t *testing.T) {
+	cfg := mixedTargetsConfig(t)
 	selected, err := prepareConfigWithOptions(context.Background(), filepath.Join(t.TempDir(), "frpc-access.toml"), cfg, workerOptions{onlyTarget: "desktop"})
 	if err != nil {
 		t.Fatal(err)
@@ -139,11 +155,5 @@ func TestMixedTargetsSelectionAndIsolation(t *testing.T) {
 
 	if _, err := prepareConfigWithOptions(context.Background(), filepath.Join(t.TempDir(), "frpc-access.toml"), cfg, workerOptions{onlyTarget: "missing"}); err == nil {
 		t.Fatal("expected error for missing onlyTarget")
-	}
-
-	if runtime.GOOS == "darwin" {
-		testDarwinMixedSelect(t, cfg)
-	} else {
-		_ = strings.Contains("", "")
 	}
 }
