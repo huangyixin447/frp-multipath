@@ -19,13 +19,6 @@ type liveTarget struct {
 	config targetConfig
 	ep     *endpoint
 	paths  *multipath.Client
-	screen *screenPortPool
-}
-
-type workerOptions struct {
-	onlyTarget    string
-	utunFD        int
-	rdpBackground bool
 }
 
 func resolvePath(config, file string) string {
@@ -35,32 +28,13 @@ func resolvePath(config, file string) string {
 	return filepath.Join(filepath.Dir(config), file)
 }
 func prepareConfig(ctx context.Context, file string, c releaseConfig) ([]liveTarget, error) {
-	return prepareConfigWithOptions(ctx, file, c, workerOptions{})
-}
-
-func prepareConfigWithOptions(ctx context.Context, file string, c releaseConfig, opts workerOptions) ([]liveTarget, error) {
 	c, err := resolveLayout(c, executableRole())
 	if err != nil {
 		return nil, err
 	}
-	if opts.onlyTarget != "" {
-		var filtered []targetConfig
-		for _, t := range c.Targets {
-			if t.Name == opts.onlyTarget {
-				filtered = append(filtered, t)
-			}
-		}
-		if len(filtered) == 0 {
-			return nil, fmt.Errorf("未找到目标 %q", opts.onlyTarget)
-		}
-		c.Targets = filtered
-	}
 	seen := map[string]bool{}
 	var out []liveTarget
 	for _, t := range c.Targets {
-		if opts.rdpBackground && (t.Role != "ingress" || t.Mode != "") {
-			return nil, fmt.Errorf("%s: 后台转发仅用于 Windows RDP 访问目标", t.Name)
-		}
 		cc := multipath.ClientConfig{Relays: c.Relays, CAFile: resolvePath(file, c.CAFile), CertFile: resolvePath(file, t.CertFile), KeyFile: resolvePath(file, t.KeyFile), Target: t.Name, Role: t.Role, Credential: t.Credential, CAPEM: c.CAPEM}
 		if t.Credential == "" {
 			cert, err := tls.LoadX509KeyPair(cc.CertFile, cc.KeyFile)
@@ -74,19 +48,8 @@ func prepareConfigWithOptions(ctx context.Context, file string, c releaseConfig,
 			seen[identity.DNSNames[0]] = true
 		}
 		ep := newEndpoint(ctx, t.Role == "backend", t.Local)
-		var screenPool *screenPortPool
-		if t.Role == "backend" && t.Mode == modeMacScreen {
-			screenPool, err = newScreenPortPool(t, c.Relays)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", t.Name, err)
-			}
-			ep.screen = screenPool
-		}
 		cc.ConcurrentAccess = !ep.backend
 		cc.OnSuperseded = ep.onSuperseded
-		if !ep.backend && t.Mode == modeMacScreen {
-			cc.OnDemandStart = ep.resetPinnedUDPReceive
-		}
 		client, err := multipath.NewPathClient(cc, ep.receiveFrom)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", t.Name, err)
@@ -97,7 +60,7 @@ func prepareConfigWithOptions(ctx context.Context, file string, c releaseConfig,
 			ep.demand.rearm = client.RearmAccess
 			ep.demand.taken = client.Superseded
 		}
-		out = append(out, liveTarget{t, ep, client, screenPool})
+		out = append(out, liveTarget{t, ep, client})
 	}
 	return out, nil
 }
@@ -114,42 +77,11 @@ func attachPaths(ep *endpoint, client *multipath.Client) {
 type generation struct {
 	targets []liveTarget
 	cancel  context.CancelFunc
-	failed  chan error
 }
 
 func (g *generation) start(ctx context.Context) error {
-	return g.startWithOptions(ctx, workerOptions{})
-}
-
-func (g *generation) startWithOptions(ctx context.Context, opts workerOptions) error {
 	for _, t := range g.targets {
 		if t.ep.backend {
-			continue
-		}
-		if t.config.Mode == modeMacScreen {
-			cleanup, failed, err := startMacScreenIngress(ctx, t.ep, t.config, opts.utunFD)
-			if err != nil {
-				return err
-			}
-			context.AfterFunc(ctx, cleanup)
-			if g.failed == nil {
-				g.failed = make(chan error, 1)
-			}
-			go func() {
-				select {
-				case err := <-failed:
-					if ctx.Err() == nil && err != nil {
-						select {
-						case g.failed <- err:
-						default:
-						}
-						if g.cancel != nil {
-							g.cancel()
-						}
-					}
-				case <-ctx.Done():
-				}
-			}()
 			continue
 		}
 		if err := t.ep.listen(t.config.Local, rdp); err != nil {
@@ -163,10 +95,8 @@ func (g *generation) startWithOptions(ctx context.Context, opts workerOptions) e
 	}
 	for _, t := range g.targets {
 		if t.ep.backend {
-			screenPool := t.screen
 			t.paths.StartPublisher(ctx, func(run context.Context, client *multipath.Client) func([]byte, bool, string) {
 				ep := newEndpoint(run, true, t.config.Local)
-				ep.screen = screenPool
 				attachPaths(ep, client)
 				go func() {
 					tick := time.NewTicker(time.Second)
@@ -191,29 +121,26 @@ func (g *generation) startWithOptions(ctx context.Context, opts workerOptions) e
 func workerLock(file string) (func(), error) {
 	return exclusiveLock(filepath.Join(filepath.Dir(file), "multipath-worker.lock"))
 }
-func runWorker(ctx context.Context, file string, onReady func(*generation) error) error {
-	return runWorkerWithOptions(ctx, file, workerOptions{}, onReady)
+
+type workerOptions struct {
+	reportStartup bool
+	background    bool
 }
 
-func runWorkerWithOptions(ctx context.Context, file string, opts workerOptions, onReady func(*generation) error) error {
+func runWorker(ctx context.Context, file string, opts workerOptions) error {
 	unlock, err := workerLock(file)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	return serveWorkerWithOptions(ctx, file, opts, onReady)
+	return serveWorkerWithOptions(ctx, file, opts)
+}
+func serveWorker(ctx context.Context, file string) error {
+	return serveWorkerWithOptions(ctx, file, workerOptions{})
 }
 
-func serveWorker(ctx context.Context, file string, onReady func(*generation) error) error {
-	return serveWorkerWithOptions(ctx, file, workerOptions{}, onReady)
-}
-
-func serveWorkerWithOptions(ctx context.Context, file string, opts workerOptions, onReady func(*generation) error) error {
+func serveWorkerWithOptions(ctx context.Context, file string, opts workerOptions) error {
 	var status atomic.Pointer[workerStatus]
-	var backgroundConfig string
-	if opts.rdpBackground {
-		backgroundConfig = file
-	}
 	closeStatus, err := serveStatus(ctx, file, func(w io.Writer) { status.Load().write(w) })
 	if err != nil {
 		return fmt.Errorf("status listener: %w", err)
@@ -236,28 +163,21 @@ func serveWorkerWithOptions(ctx context.Context, file string, opts workerOptions
 	}()
 	start := func(c releaseConfig) (*generation, error) {
 		run, cancel := context.WithCancel(ctx)
-		targets, err := prepareConfigWithOptions(run, file, c, opts)
+		targets, err := prepareConfig(run, file, c)
 		if err != nil {
 			cancel()
 			return nil, err
 		}
-		gen := &generation{targets: targets, cancel: cancel}
+		gen := &generation{targets, cancel}
 		// Closing a listener after cancellation is asynchronous. Allow time for
 		// our previous generation to relinquish just these local addresses.
-		if err = gen.startWithOptions(run, opts); err != nil {
+		if err = gen.start(run); err != nil {
 			cancel()
 			return nil, err
 		}
 		return gen, nil
 	}
 	update := func() {
-		if current != nil && opts.utunFD > 0 {
-			now := time.Now()
-			for _, t := range current.targets {
-				t.ep.prune(now)
-			}
-			return
-		}
 		c, data, err := readPanelConfig(file)
 		sum := sha256.Sum256(data)
 		defer func() { logs.report(current, err) }()
@@ -266,7 +186,7 @@ func serveWorkerWithOptions(ctx context.Context, file string, opts workerOptions
 		} else if err == nil && (current == nil || sum != applied) {
 			// Verify the replacement credentials and layout before releasing
 			// any active connection belonging to the current configuration.
-			if _, err = prepareConfigWithOptions(ctx, file, c, opts); err == nil {
+			if _, err = prepareConfig(ctx, file, c); err == nil {
 				err = logs.use(resolvePath(file, c.Log.To))
 			}
 			if err == nil {
@@ -313,34 +233,25 @@ func serveWorkerWithOptions(ctx context.Context, file string, opts workerOptions
 			}
 		}
 		if previous := status.Load(); previous == nil || previous.generation != current || previous.err != nil || err != nil {
-			status.Store(&workerStatus{generation: current, err: err, backgroundConfig: backgroundConfig})
+			status.Store(&workerStatus{generation: current, err: err, background: opts.background})
 		}
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		update()
-		if onReady != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
+		if opts.reportStartup && ctx.Err() == nil {
 			if err := status.Load().err; err != nil {
 				return err
 			}
-			if err := onReady(current); err != nil {
-				return err
+			for _, t := range current.targets {
+				reportTarget(t.config)
 			}
-			onReady = nil
-		}
-		var failedCh <-chan error
-		if current != nil {
-			failedCh = current.failed
+			opts.reportStartup = false
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case err := <-failedCh:
-			return err
 		case <-ticker.C:
 		}
 	}

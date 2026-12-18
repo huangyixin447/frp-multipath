@@ -19,63 +19,13 @@ $p.ExitCode
 
 Linux 中继的启动示例为 `./frps -c frps.toml --multipath-config relay.json`，Windows 为 `.\frps.exe -c frps.toml --multipath-config relay.json`。可将发布包内的 `frps.example.toml` 复制为 `frps.toml`，普通控制端口默认仅监听中继本机。对外开放普通控制端口时，参照 [上游 frps 示例](../conf/frps_full_example.toml) 设置监听和认证。
 
-## 启动两端
+## 在 Windows 启动两端
 
 - 在目标电脑放置 `windows-frpc\frpc.exe` 和对应 `publisher-*` 目录的 `frpc.toml`，双击程序。
 - 在访问电脑放置 `windows-access\frpc-access.exe` 和 `access\frpc-access.toml`，双击程序。也可以从系统托盘里的「FRP 多中继连接」重新打开面板。
 - 打开远程桌面 `mstsc /v:127.0.0.1:16388`，用目标电脑的 Windows 账号登录。发布包的 `examples\rdp` 有可选的远程桌面快捷方式。
 
 程序读取同目录、同名的 TOML，并按程序名推断角色。发布端使用 `frpc.exe`，访问端使用 `frpc-access.exe`。若需要显式指定配置，可使用 `.\frpc.exe run -c .\frpc.toml`，或先执行 `.\frpc.exe check -c .\frpc.toml` 检查（退出码 `0` 表示通过）。
-
-## 在 macOS 使用 Windows App
-
-按 [源码构建说明](../BUILD-MULTIPATH.txt) 构建名为 `frpc-access` 的程序。把各台中继的地址、目标名和该目标的 FRP 密钥写入 `frpc-access.toml`，为 `localPort` 填一个 Mac 本机空闲端口，例如 `16388`。也可复用 Windows **访问端** TOML。配置放在私有目录，若引用了证书文件，复制时保留相对路径。
-
-```sh
-chmod 600 ./frpc-access.toml
-./frpc-access check -c ./frpc-access.toml
-./frpc-access connect -c ./frpc-access.toml
-```
-
-配置有多个访问目标时，追加 `-target desktop`，把 `desktop` 换成目标名。`connect` 在当前 macOS 登录会话中启动用户级后台转发。本机端口就绪后自动打开 Windows App，Windows 账号在 Windows App 中输入。重复连接同一个目标会复用后台转发，关闭发起连接的终端后可继续使用。
-
-运行 `./frpc-access status -c ./frpc-access.toml` 查看转发状态，运行 `./frpc-access stop -c ./frpc-access.toml` 停止该配置的后台转发。使用同一份配置切换目标前，先停止当前转发。需要同时访问多个目标时，使用各自的配置目录和本机端口。
-
-若希望重复连接时使用已保存的 Windows 登录凭据，打开 Windows App 的「设备」，添加一台电脑并将地址设为本机入口（如 `127.0.0.1:16388`）。在该设备的设置里选择或新增已保存的凭据，然后保存设备。后台转发运行期间，可直接双击该设备连接。FRP 目标密钥仍保存在 TOML，Windows 登录密码由 Windows App 管理。 [Microsoft 凭据设置](https://learn.microsoft.com/zh-cn/windows-app/user-account-settings-add-remove-manage)
-
-使用仅含普通 RDP 目标的配置时，也可以运行 `./frpc-access run -c ./frpc-access.toml` 在前台调试，再在 RDP 应用中手工连接配置的回环地址，例如 `127.0.0.1:16388`。前台命令用 Control+C 停止。访问端按需连接中继，空闲时显示待命。
-
-## macOS 高性能屏幕共享（mac-screen）
-
-同一份 `frpc-access.toml` 可同时包含 Windows RDP 目标与 `mode = "mac-screen"` 目标。现有 v2.4.5 的 `frps` 中继和 Windows `frpc.exe` 可继续使用。Mac 两端的程序按源码构建说明获取。
-
-1. **被控端（Mac mini）**：开启「系统设置 → 通用 → 共享 → 屏幕共享」。在 `frpc.toml` 中配置目标（无需 `sudo`）：
-
-```toml
-[[targets]]
-name = "mac-mini"
-mode = "mac-screen"
-localPort = 5900
-credential = "REPLACE_MAC_KEY"
-```
-
-使用构建出的 `frpc` 运行 `./frpc check -c ./frpc.toml` 和 `./frpc run -c ./frpc.toml`。程序自动选择非回环出口 IPv4 连接本机 Apple 服务，也可通过 `peer` 指定本机接口的 IPv4 地址。建连时预绑定 `5900–5902/UDP`，支持 Apple 服务端首发媒体包。
-
-2. **访问端（MacBook）**：在 `frpc-access.toml` 添加相同目标名与密钥：
-
-```toml
-[[targets]]
-name = "mac-mini"
-mode = "mac-screen"
-local = "10.77.61.1:5900"
-credential = "REPLACE_MAC_KEY"
-```
-
-运行 `./frpc-access connect -c ./frpc-access.toml -target mac-mini`。程序先以普通用户校验配置与凭据，使用 `sudo` 创建临时点对点 `utun` 接口，再以原用户运行转发并打开「屏幕共享」。在系统应用中选择「高性能」登录。按 Control+C 结束转发并释放临时接口。
-
-访问端的临时接口使用本机未占用的私有或 CGNAT IPv4 地址，末位须在 1–253。程序将下一个地址用作接口对端。高性能模式的部署示例使用系统要求的 UDP 5900、5901 和 5902。 [Apple 高性能屏幕共享要求](https://support.apple.com/guide/remote-desktop/apdf8e09f5a9/mac)
-
-## Windows 开机启动
 
 如需在管理员 PowerShell 注册开机启动服务，可直接指向原目录的程序及配置。
 
@@ -88,6 +38,43 @@ Start-Service FRPMultipath
 ```
 
 访问端使用 `frpc-access.exe` 和 `frpc-access.toml`。程序以高权限服务账户运行时，只有管理员应能修改程序和配置。需要随用户登录显示托盘时，可在该用户的 `shell:startup` 中放一个指向同一程序、参数为 `tray` 的快捷方式。
+
+## macOS 访问端
+
+按[构建说明](../BUILD-MULTIPATH.txt)生成 `frpc-access`。在程序旁创建 `frpc-access.toml`，也可以复制已有的访问端配置。沿用原来的中继地址、目标名和密钥。若引用了证书文件，保留它们相对配置文件的路径。
+
+例如，发布机将 `ssh` 指向本机的 SSH 服务，将 `echo` 指向同时支持 TCP 和 UDP 的回显服务。在 Mac 上为两个目标分配不同的空闲端口。将下例中的中继地址和密钥替换为部署时生成的值。
+
+```toml
+[[relays]]
+endpoint = "relay-1.example.net:6500"
+
+[[relays]]
+endpoint = "relay-2.example.net:6500"
+
+[[targets]]
+name = "ssh"
+localPort = 10022
+credential = "REPLACE_SSH_KEY"
+
+[[targets]]
+name = "echo"
+localPort = 17007
+credential = "REPLACE_ECHO_KEY"
+```
+
+在程序目录运行 `chmod 600 ./frpc-access.toml`，再执行 `./frpc-access check` 检查配置。退出码为 0 表示配置通过检查。端口是否可用在代理启动时确认。使用其他配置路径时，给每条命令加上相同的 `-c /path/to/access.toml`。
+
+| 操作 | 命令 | 行为 |
+|---|---|---|
+| 前台运行 | `./frpc-access run` | 显示监听地址，按 Control+C 停止。直接运行程序也会进入前台。 |
+| 后台运行 | `./frpc-access start` | 在当前 macOS 图形登录会话中使用用户级 `launchd`，重复执行会复用已有代理。 |
+| 查询状态 | `./frpc-access status` | 显示进程号、目标、监听地址和各中继分支的状态与流量。 |
+| 停止后台代理 | `./frpc-access stop` | 释放该配置的后台监听端口，不影响前台运行的代理。 |
+
+前台和后台都启动配置中的全部目标。同一配置目录只能运行一个代理，切换运行方式前请先停止原来的进程。后台代理在关闭终端后继续运行，注销后需要再次启动。
+
+上例启动成功后，可运行 `ssh -p 10022 user@127.0.0.1`，或用自己的 TCP/UDP 客户端连接 `127.0.0.1:17007`。代理只显示监听地址，由用户自行选择应用。监听就绪后，首次访问才会按需连接中继。客户端退出后，本机端口继续接受新连接。
 
 ## 简化 TOML
 
@@ -109,7 +96,7 @@ credential = "REPLACE_DESKTOP"
 
 - 中继的 `name` 可选，省略时显示地址。目标的 `name` 必填，用于在发布端、访问端和中继之间匹配同一个目标。
 - `endpoint` 同时启用 QUIC/UDP 和 TLS/TCP。分别配置时，`udpAddress` 指 QUIC/UDP，`tcpAddress` 指 TLS/TCP。只填写 `udpAddress` 时仅建立 QUIC 路径。
-- 普通 RDP 目标的 `localPort` 使用 `127.0.0.1`。发布端也可以用 `local = "192.168.1.50:3389"` 连接可达的局域网服务。RDP 访问端的 `local` 使用回环地址，例如 `127.0.0.1:16388` 或 `[::1]:16388`。`mac-screen` 访问端使用临时接口地址，例如 `10.77.61.1:5900`。
+- `localPort` 使用 `127.0.0.1`。发布端也可以用 `local = "192.168.1.50:3389"` 连接可达的局域网服务。访问端的 `local` 始终是回环监听，例如 `127.0.0.1:16388` 或 `[::1]:16388`。
 - 在 frps 管理页的 **Proxies → Multi-Relay → Relay connection** 可查看本机监听端口，再点击 **Copy [[relays]]**。默认使用管理页的域名，可改为客户端实际使用的主机名或 IP。如果做了外部端口映射，请在复制后填入外部端口。
 
 ## 使用访问端面板

@@ -23,65 +23,20 @@ type assembly struct {
 	since time.Time
 }
 type udpFlow struct {
-	granted    uint64 // protected by ep.mu
-	ep         *endpoint
-	id         uint64
-	service    byte
-	pinned     bool
-	source     string
-	socket     *net.UDPConn // owned connected backend socket
-	ingress    *net.UDPConn // shared ingress listener
-	conn       net.Conn
-	addr       *net.UDPAddr
-	sendSeq    atomic.Uint64
-	seqCounter *atomic.Uint64
-	used       atomic.Int64
-	mu         sync.Mutex
-	highest    uint64
-	delivered  [seenWindow]uint64
-	partial    map[uint64]*assembly
-}
-
-func (e *endpoint) attachPinnedUDP(id uint64, lane int, conn net.Conn) *udpFlow {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if old := e.udp[id]; old != nil && old.conn != nil {
-		_ = old.conn.Close()
-	}
-	f := &udpFlow{
-		ep:         e,
-		id:         id,
-		service:    rdp,
-		pinned:     true,
-		conn:       conn,
-		seqCounter: &e.laneSeq[lane],
-		partial:    make(map[uint64]*assembly),
-	}
-	f.used.Store(time.Now().UnixNano())
-	e.udp[id] = f
-	return f
-}
-
-func (e *endpoint) detachPinnedUDP(id uint64) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	delete(e.udp, id)
-}
-
-// The viewer keeps its UDP sockets across visits, but a new publisher visit
-// starts with fresh sequence numbers. Clear only the old receive state.
-func (e *endpoint) resetPinnedUDPReceive() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for _, f := range e.udp {
-		if f.pinned {
-			f.mu.Lock()
-			f.highest = 0
-			clear(f.delivered[:])
-			clear(f.partial)
-			f.mu.Unlock()
-		}
-	}
+	granted   uint64 // protected by ep.mu
+	ep        *endpoint
+	id        uint64
+	service   byte
+	source    string
+	socket    *net.UDPConn // owned connected backend socket
+	ingress   *net.UDPConn // shared ingress listener
+	addr      *net.UDPAddr
+	sendSeq   atomic.Uint64
+	used      atomic.Int64
+	mu        sync.Mutex
+	highest   uint64
+	delivered [seenWindow]uint64
+	partial   map[uint64]*assembly
 }
 
 func (e *endpoint) newUDP(id uint64, svc byte) *udpFlow {
@@ -128,12 +83,7 @@ func (f *udpFlow) broadcast(data []byte) {
 	if len(data) > maxUDPLength {
 		return
 	}
-	var seq uint64
-	if f.seqCounter != nil {
-		seq = f.seqCounter.Add(1)
-	} else {
-		seq = f.sendSeq.Add(1)
-	}
+	seq := f.sendSeq.Add(1)
 	f.ep.count[f.service].udpLocalIn.Add(1)
 	count := (len(data) + fragment - 1) / fragment
 	if count == 0 {
@@ -177,8 +127,6 @@ func (e *endpoint) receiveUDP(p packet) {
 	}
 	var err error
 	switch {
-	case f.conn != nil:
-		_, err = f.conn.Write(data)
 	case !e.backend:
 		_, err = f.ingress.WriteToUDP(data, f.addr)
 	case f.service == echo:
@@ -215,39 +163,6 @@ func (f *udpFlow) readBackend() {
 			return
 		}
 		f.used.Store(time.Now().UnixNano())
-		f.broadcast(buf[:n])
-	}
-}
-
-func (f *udpFlow) readPinned() {
-	stop := context.AfterFunc(f.ep.ctx, func() { _ = f.conn.Close() })
-	defer stop()
-	buf := make([]byte, 2048)
-	for {
-		n, err := f.conn.Read(buf)
-		if err != nil {
-			if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.Errno(10054)) {
-				continue
-			}
-			return
-		}
-		if n < 1 {
-			continue
-		}
-		now := time.Now()
-		f.used.Store(now.UnixNano())
-		if !f.ep.backend {
-			f.ep.mu.Lock()
-			f.ep.touchDemand(now)
-			queued := f.ep.demand.set != nil && (!f.ep.ready() || len(f.ep.demand.packets) > 0)
-			if queued {
-				f.ep.queueDatagram(f, buf[:n], now)
-			}
-			f.ep.mu.Unlock()
-			if queued {
-				continue
-			}
-		}
 		f.broadcast(buf[:n])
 	}
 }

@@ -62,9 +62,6 @@ type ClientConfig struct {
 	ConcurrentAccess         bool
 	// OnSuperseded is called when a later visit has replaced this access attempt.
 	OnSuperseded func()
-	// OnDemandStart runs before the paths for a fresh on-demand visit start.
-	// All receive callbacks from the previous visit have returned by then.
-	OnDemandStart func()
 }
 
 func loadTLS(caFile, certFile, keyFile string) (*tls.Config, error) {
@@ -166,16 +163,15 @@ type pathQueues struct {
 	datagrams chan pendingDatagram
 }
 type Client struct {
-	paths         []*clientPath
-	receive       func([]byte, bool, string)
-	visit         visitID
-	publisher     *publishedVisits
-	startOnce     sync.Once
-	requested     atomic.Bool
-	superseded    atomic.Bool
-	onSuperseded  func()
-	onDemandStart func()
-	demandChange  chan struct{}
+	paths        []*clientPath
+	receive      func([]byte, bool, string)
+	visit        visitID
+	publisher    *publishedVisits
+	startOnce    sync.Once
+	requested    atomic.Bool
+	superseded   atomic.Bool
+	onSuperseded func()
+	demandChange chan struct{}
 }
 
 func NewClient(cfg ClientConfig, receive func([]byte, bool)) (*Client, error) {
@@ -231,12 +227,7 @@ func NewPathClient(cfg ClientConfig, receive func([]byte, bool, string)) (*Clien
 	}
 	names := make(map[string]bool)
 	addresses := make(map[string]bool)
-	c := &Client{
-		receive:       receive,
-		onSuperseded:  cfg.OnSuperseded,
-		onDemandStart: cfg.OnDemandStart,
-		demandChange:  make(chan struct{}, 1),
-	}
+	c := &Client{receive: receive, onSuperseded: cfg.OnSuperseded, demandChange: make(chan struct{}, 1)}
 	if credential != nil && cfg.Role == "backend" {
 		c.publisher = &publishedVisits{active: make(map[visitID]*publishedVisit)}
 	}
@@ -359,9 +350,6 @@ func (c *Client) runDemand(ctx context.Context) {
 				stopped = done
 				go func() {
 					defer close(done)
-					if c.onDemandStart != nil {
-						c.onDemandStart()
-					}
 					c.runPaths(run)
 				}()
 			}

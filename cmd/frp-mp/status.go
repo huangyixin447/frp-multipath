@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -52,16 +53,24 @@ func readStatus(ctx context.Context, config string, value any) error {
 }
 
 type workerStatus struct {
-	generation       *generation
-	err              error
-	backgroundConfig string
+	generation *generation
+	err        error
+	background bool
+}
+
+func reportTarget(t targetConfig) {
+	if t.Role == "ingress" {
+		fmt.Printf("%s  TCP/UDP  %s\n", t.Name, t.Local)
+	} else {
+		fmt.Printf("%s  backend  %s\n", t.Name, t.Local)
+	}
 }
 
 func (s *workerStatus) write(w io.Writer) {
 	status := map[string]any{"at": time.Now().UTC(), "pid": os.Getpid(), "version": releaseVersion, "targets": []any{}}
 	if s != nil {
-		if s.backgroundConfig != "" {
-			status["backgroundConfig"] = s.backgroundConfig
+		if s.background {
+			status["background"] = true
 		}
 		if s.err != nil {
 			status["error"] = s.err.Error()
@@ -69,11 +78,7 @@ func (s *workerStatus) write(w io.Writer) {
 		if s.generation != nil {
 			entries := make([]any, 0, len(s.generation.targets))
 			for _, t := range s.generation.targets {
-				entry := map[string]any{"name": t.config.Name, "role": t.config.Role, "local": t.config.Local, "phase": t.ep.phase(), "paths": t.paths.Stats(), "traffic": t.ep.snapshot()}
-				if t.config.Mode != "" {
-					entry["mode"] = t.config.Mode
-				}
-				entries = append(entries, entry)
+				entries = append(entries, map[string]any{"name": t.config.Name, "role": t.config.Role, "local": t.config.Local, "phase": t.ep.phase(), "paths": t.paths.Stats(), "traffic": t.ep.snapshot()})
 			}
 			status["targets"] = entries
 		}

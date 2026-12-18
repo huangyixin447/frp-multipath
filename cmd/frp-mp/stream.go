@@ -125,16 +125,6 @@ func (f *stream) run(c net.Conn) {
 	if c == nil {
 		if f.service == echo {
 			c = echoConnection()
-		} else if e.screen != nil {
-			if err := e.screen.acquire(e); err != nil {
-				return
-			}
-			defer e.screen.release(e)
-			var err error
-			c, err = e.screen.dialTCP(e.ctx)
-			if err != nil {
-				return
-			}
 		} else {
 			var err error
 			c, err = net.DialTimeout("tcp", e.local, 5*time.Second)

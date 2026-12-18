@@ -26,12 +26,15 @@ func statusSocket(config string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(canonical, "multipath-status.sock")
+	// Two profiles in the same directory share a worker lock, but a status
+	// request must never report the other profile's listeners.
+	hash := sha256.Sum256([]byte(filepath.Join(canonical, filepath.Base(config))))
+	name := fmt.Sprintf("%x.sock", hash[:16])
+	path := filepath.Join(canonical, name)
 	if len(path) < len(syscall.RawSockaddrUnix{}.Path) {
 		return path, nil
 	}
-	// macOS limits the socket address to 103 bytes. Keep the same per-directory
-	// endpoint when a profile lives deeper in the user's home directory.
+	// macOS limits the socket address to 103 bytes.
 	shortDir := fmt.Sprintf("/tmp/frp-multipath-%d", os.Geteuid())
 	if err := os.Mkdir(shortDir, 0o700); err != nil && !os.IsExist(err) {
 		return "", err
@@ -43,8 +46,7 @@ func statusSocket(config string) (string, error) {
 	if !info.IsDir() || info.Mode().Perm() != 0o700 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
 		return "", fmt.Errorf("unsafe status socket directory %q", shortDir)
 	}
-	hash := sha256.Sum256([]byte(canonical))
-	return filepath.Join(shortDir, fmt.Sprintf("%x.sock", hash[:16])), nil
+	return filepath.Join(shortDir, name), nil
 }
 
 func listenStatus(config string) (net.Listener, error) {

@@ -88,7 +88,7 @@ func (w windowsWorker) Execute(_ []string, req <-chan svc.ChangeRequest, changes
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- serveWorker(ctx, w.path, nil) }()
+	go func() { done <- serveWorker(ctx, w.path) }()
 	current := svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	changes <- current
 	for {

@@ -43,4 +43,7 @@ func TestStatusWithLongProfilePath(t *testing.T) {
 	if !status.Ready {
 		t.Fatal("worker status did not arrive via the shortened socket")
 	}
+	if err := readStatus(ctx, filepath.Join(dir, "other.toml"), &status); err == nil {
+		t.Fatal("status leaked across profiles in the same directory")
+	}
 }

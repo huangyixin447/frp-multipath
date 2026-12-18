@@ -34,24 +34,10 @@ func execute(args []string) error {
 	if command == "init" {
 		return initProfiles(args)
 	}
-	if command == "screen-utun" {
-		return provisionUTUN(args)
-	}
-	if err := rejectRootCommand(); err != nil {
-		return err
-	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	file := flags.String("c", adjacentConfig(exe), "configuration file")
 	name := flags.String("name", "FRPMultipath", "Windows service name")
-	var target, output, logPath *string
-	var utunFD *int
-	if command == "connect" {
-		target = flags.String("target", "", "access target to open in Windows App or Screen Sharing")
-		utunFD = flags.Int("utun-fd", 0, "inherited utun descriptor for mac-screen")
-	}
-	if command == "rdp-worker" {
-		target = flags.String("target", "", "Windows RDP access target")
-	}
+	var output, logPath *string
 	if command == "migrate" {
 		output = flags.String("out", "", "new TOML configuration file")
 		logPath = flags.String("log", "", "optional log.to")
@@ -66,7 +52,11 @@ func execute(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt}
+	if runtime.GOOS == "darwin" {
+		signals = append(signals, syscall.SIGTERM)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
 	switch command {
 	case "version":
@@ -115,13 +105,7 @@ func execute(args []string) error {
 		_, err = prepareConfig(ctx, filePath, cfg)
 		return err
 	case "run":
-		return runWorker(ctx, filePath, nil)
-	case "connect":
-		return connectTarget(ctx, filePath, *target, *utunFD)
-	case "rdp-worker":
-		return runRDPWorker(ctx, filePath, *target)
-	case "stop":
-		return stopRDP(ctx, filePath)
+		return runWorker(ctx, filePath, workerOptions{reportStartup: runtime.GOOS == "darwin"})
 	case "service":
 		return runService(*name, filePath)
 	case "tray", "settings":
@@ -137,12 +121,12 @@ func execute(args []string) error {
 			defer lock()
 			workerCtx, cancel := context.WithCancel(ctx)
 			done := make(chan struct{})
-			go func() { defer close(done); _ = serveWorker(workerCtx, filePath, nil) }()
+			go func() { defer close(done); _ = serveWorker(workerCtx, filePath) }()
 			defer func() { cancel(); <-done }()
 		}
 		return runPanel(filePath)
 	default:
-		return fmt.Errorf("commands: run, connect/stop (macOS), service, tray, settings, status, check, migrate, version")
+		return platformCommand(ctx, command, filePath)
 	}
 }
 func main() {
